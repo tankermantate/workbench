@@ -1,6 +1,6 @@
 # wb-ship: the steps after the commit
 
-Status: built, November 2026 (wb-kvx.7, vision gap 7).
+Status: built, November 2026 (wb-kvx.7, vision gap 7); review where the risk is, wb-kvx.18 (gap 14).
 
 ## Why
 
@@ -11,7 +11,7 @@ space did it differently and nothing stopped a merge on red or of a commit nobod
 
 ## What it does
 
-`wb-ship [<worktree>] [--yes=<sha>] [--method=merge|squash|rebase] [--wait=<secs>]`, in the
+`wb-ship [<worktree>] [--yes=<sha>] [--ask] [--method=merge|squash|rebase] [--wait=<secs>]`, in the
 worktree by default:
 
 1. **Refuses** on the default branch, a detached HEAD, uncommitted changes, or no `origin`.
@@ -40,7 +40,8 @@ worktree by default:
    exit 1 with its output, and nothing is merged. It has to come before the merge: once the
    branch is merged, `end-session` skips `before_end`, so a gate checked only at close-out
    would never run for shipped work.
-8. **Merge, only on a yes.** Red never merges, `--yes` or not. On green:
+8. **Merge on a yes, or on green where the risk is low** (see *Review where the risk is*). Red
+   never merges, `--yes` or not. On green, for anything not low risk:
    - on a terminal it asks `Merge PR #n into main (…)? [y/N]`;
    - with no terminal (Claude) it prints the owner's-call line and `wb-ship --yes=<sha>`
      (exit 10);
@@ -52,24 +53,68 @@ worktree by default:
    `viewerDefaultMergeMethod` when it's allowed, else the only allowed one. Otherwise it
    refuses and asks for `--method`. It never passes `--delete-branch` (gh would switch the
    checkout; `end-session` deletes the branch and recognises squash merges), `--admin` or
-   `--auto` (auto-merge belongs with review, wb-kvx.18). GitHub refusing (branch protection,
+   `--auto` (GitHub's auto-merge would wait on the required checks alone, never on the review or the
+   gate). GitHub refusing (branch protection,
    conflicts) is exit 1 with gh's reason. A merge is noted on the bead, and it prints
    the leaving line: at `/exit` the launcher removes the worktree once its bead is closed (its
    close-out, wb-kvx.22), and a session started without the launcher runs `end-session <worktree>`.
 
-Exit codes: 0 merged, already merged, or nothing to ship · 1 refused, red, or not merged by
-GitHub · 2 usage · 10 green, waiting for a yes · 11 checks still running.
+Exit codes: 0 merged, already merged, or nothing to ship · 1 refused, red, a failed gate, or not
+merged by GitHub · 2 usage · 10 green, waiting for a yes · 11 checks or the review still running.
+
+## Review where the risk is (wb-kvx.18)
+
+Owners of solo AI-driven repos merge without reading, so a yes on every pull request adds timing,
+not review. Attention goes where the risk is instead. GitHub can't carry this: it won't let the
+owner approve their own pull request, its auto-merge waits on required checks alone, the leak
+check needs the private config (so it can't run in CI), and an AI review in CI needs a secret.
+So it all runs in `wb-ship`, on the Mac, and changes no repo setting.
+
+A repo opts in with `.workbench/review.toml` (format in `lib/wb_review.py`): a `gate` command and
+`[[guard]]` groups, each a `risk`, a `check` (what the owner should look at) and `paths` (fnmatch;
+`*` crosses folders). **`origin/<default>`'s copy is the one read**, so a branch can't loosen the
+rules it is judged by. Without the file every pull request waits for a yes, as before; a file that
+doesn't load does the same and says so. workbench's own guards the space's protected areas (lost
+work, leaked names, a broken install) and who merges (the file itself, `wb-ship`, the session
+rules), with their tests.
+
+- **Gate, before the push.** A push publishes the branch, so the gate (workbench's:
+  `scripts/check-leaks.sh`) runs first, in the worktree; a failure pushes nothing (exit 1).
+- **AI review, alongside CI.** Once the pull request is open, a fresh `claude -p` that didn't
+  write the change reviews `git diff origin/<default>...HEAD` with `prompts/pr-review.txt`:
+  no saved session, no setting sources, `dontAsk`, the Read, Grep and Glob tools only, read rules
+  for the worktree and its own folder, and wb-groom's judge environment (the space's
+  `claude_config` and `judge_env`). It runs detached, one per commit, in
+  `~/.cache/workbench/reviews/<sha>/` (pruned after 30 days), so a run that stops at its deadline
+  (exit 11) leaves it going and the next run reads its answer. Past `WB_REVIEW_TIMEOUT` (900s)
+  it is stopped. It answers JSON: a summary and findings, each `important` or `nit` (an unknown
+  severity counts as important).
+- **Posted, unless it names something private.** The review becomes one comment marked
+  `<!-- wb-review sha=<sha> -->` (not posted twice for a commit). The pull request is public, so
+  the text is first checked against the words check-leaks greps for (`wb-spaces --leak-terms`,
+  the user, git's emails; whole words, any case); a hit, or terms that can't be read, posts
+  nothing and keeps the pull request waiting.
+- **The brief.** A pull request touching a guarded path, or with an important finding, gets a
+  block between `<!-- wb-brief -->` markers at the top of its description: one line per risk
+  with its files and what to check, and one for the findings. It is rewritten each run and taken
+  off once the pull request is low risk again.
+- **The merge on green.** No yes is needed when all of these hold: the rules loaded, CI ran and
+  passed, `before_end` passed, no guarded path is touched, the review finished with no important
+  finding and was posted, and no `--ask`. Otherwise it prints why it waits and asks, as above. A
+  merge without a yes is said, and noted on the bead as `merged on its own`, which is what the
+  weekly review looks for.
 
 ## In the flow
 
 The `work-on-bead` prompt gets a fourth step in a worktree space (`{ship}`, filled by the
 launcher only when the space has `worktrees = true`). It says to ship with `wb-ship` under a
-10-minute timeout, report CI, and run the printed `--yes` only after the owner says yes. Plain spaces have no branch to
+10-minute timeout, that a repo with a `review.toml` has low-risk changes reviewed and merged by it,
+to report CI and the review, and to run the printed `--yes` only after the owner says yes. Plain spaces have no branch to
 ship, so their prompt is unchanged.
 
 ## Not here
 
-Review on pull requests and auto-merging low-risk changes (wb-kvx.18), release notes or tags
+Review comments as inline GitHub review threads, release notes or tags
 for a space's own project, and draft pull requests.
 
 ## Tests
@@ -85,5 +130,13 @@ for a space's own project, and draft pull requests.
 - the terminal yes and no;
 - `before_end` refusing and passing (with its variables), and not run on red;
 - bead notes, the gh account switch, a rejected push, and no origin.
+
+`tests/test_wb_ship_review.sh` drives the review step with the fake `claude` and `gh`: a low-risk
+pull request merged unasked with its review posted and the reviewer's flags; no second review or
+comment for the same commit; `--ask`; guarded paths waiting with a brief (and merged on a yes);
+the brief taken off; important findings, nits, a failed or malformed review, a review naming a
+private word; a review still running at the deadline and picked up next run; no CI, no
+`review.toml`, a branch's own `review.toml`, one that doesn't load; and a failing gate pushing
+nothing.
 
 `tests/test_handoff.sh` checks the prompt step appears only for worktree spaces.

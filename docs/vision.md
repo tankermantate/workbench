@@ -164,10 +164,11 @@ app works, a roadmap page shows your tasks on the web and phone, and a guided fi
   applies under the same rules when you sync (`wb-roadmap sync`).
 - **Partly there:** areas exist as *spaces* (with an optional group), and epics and tasks exist as
   beads, but there is no initiative layer or roll-up across spaces. Shaping before code exists,
-  but there is no light spec or acceptance-criteria step.
+  but there is no light spec or acceptance-criteria step. Review on pull requests is built
+  (`wb-ship` runs an AI review and posts it, briefs you on risky changes and merges low-risk ones
+  on green) but has not yet merged a real pull request on its own.
 - **Not built:** planning by chat on the web or phone (the roadmap page takes changes there, but
-  they wait for a sync from the Mac, and there is no continuous sync); review
-  on pull requests and releasing what merged; a single "vibe to strict" setting for how much
+  they wait for a sync from the Mac, and there is no continuous sync); releasing what merged; a single "vibe to strict" setting for how much
   workbench suggests.
 
 ### For us (internal)
@@ -246,7 +247,7 @@ part of the newcomer test of the getting-started guide (wb-kvx.21).
 | 9 | Sessions that keep their place | Restore, `wb-tabs`, `wb-tidy`, status lines, compaction recovery | A morning summary of what's in flight across everything | wb-kvx.9 |
 | 10 | A weekly rhythm | Weekly grooming, review, monthly strategy | Retro: what shipped this week against the goals | wb-kvx.10 |
 | 11 | Anyone can try it | macOS and Apple Terminal only | Other terminals first; other systems not planned yet | wb-kvx.11 |
-| 14 | Shipping moves through review | `wb-ship` opens the pull request, waits for CI and merges on your yes; review is left to you | AI review on every pull request, low-risk changes merged on green, a short brief on risky ones | wb-kvx.18 |
+| 14 | Shipping moves through review | `wb-ship` runs a gate before the push, has a fresh Claude session review the pull request and posts it, puts a brief on changes touching a guarded path (`.workbench/review.toml`) and waits for your yes on those, and merges the rest on green | Seen working on a real low-risk pull request; the weekly review looking at what merged without you | wb-kvx.18 |
 
 ## Keeping this true
 

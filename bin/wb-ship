@@ -1,7 +1,7 @@
 #!/usr/bin/env python3
 """wb-ship — the steps after the commit: push, pull request, CI, and the merge on a yes.
 
-  wb-ship [<worktree>] [--yes=<sha>] [--method=merge|squash|rebase] [--wait=<secs>]
+  wb-ship [<worktree>] [--yes=<sha>] [--ask] [--method=merge|squash|rebase] [--wait=<secs>]
 
 In the worktree (default: the folder you're in), on a branch other than the default one, with
 nothing uncommitted and an origin remote:
@@ -16,26 +16,40 @@ nothing uncommitted and an origin remote:
      --method or else the repo's own default method. It never deletes the branch (end-session
      does that), and never uses --admin or --auto.
 
-Exit: 0 merged, already merged, or nothing to ship · 1 refused, red, or GitHub refused the merge
-· 2 usage · 10 green, waiting for a yes · 11 checks still running: run wb-ship again.
+Where the repo's default branch has .workbench/review.toml (lib/wb_review.py has its format):
+  - its gate runs before the push; a failure pushes nothing
+  - a fresh, read-only claude -p reviews the diff while CI runs, and its findings are posted on the
+    pull request (never when they name something from your private config)
+  - a pull request touching a guarded path, or with an important finding, gets a short brief at
+    the top of its description and waits for a yes, as above
+  - anything else merges on green without a yes (--ask: never). Without the file, every pull
+    request waits for a yes.
+
+Exit: 0 merged, already merged, or nothing to ship · 1 refused, red, a failed gate, or GitHub refused
+the merge · 2 usage · 10 green, waiting for a yes · 11 checks or the review still running: run
+wb-ship again.
 
 The space's gh_account is switched to first, as new-session does. Its bead (the one linked to
 the worktree) gets a note when the pull request opens and when it merges.
-WB_GH, WB_BD, WB_SHIP_INTERVAL (seconds between looks, default 10) and WB_SHIP_TTY are test seams.
+WB_GH, WB_BD, WB_CLAUDE, WB_REVIEW_DIR (default ~/.cache/workbench/reviews), WB_REVIEW_TIMEOUT
+(seconds, default 900), WB_SHIP_INTERVAL (seconds between looks, default 10) and WB_SHIP_TTY are test seams.
 """
 import json
 import os
 import re
 import subprocess
 import sys
+import tempfile
 import time
 
 ME = os.path.realpath(__file__)
 HERE = os.path.dirname(ME)
 sys.path.insert(0, os.path.join(HERE, "..", "lib"))
 import wb_space  # noqa: E402  (lives in lib/; realpath, since install.sh links bin/ elsewhere)
+import wb_review  # noqa: E402
 
 GH = os.environ.get("WB_GH", "gh")
+CLAUDE = os.environ.get("WB_CLAUDE", "claude")
 BD = os.environ.get("WB_BD", "bd")
 METHODS = ("merge", "squash", "rebase")
 GREEN, NONE, PENDING, RED = "green", "none", "pending", "red"
@@ -96,7 +110,94 @@ def space_for(top, main):
     keyed = [r for r in found if os.path.basename(top).startswith(r[6] + "-")]
     r = (keyed or found)[0]
     unset = lambda i: None if len(r) <= i or r[i] == "-" else r[i]  # noqa: E731
-    return {"key": r[6], "root": r[2], "gh": unset(10), "before_end": unset(12)}
+    return {"key": r[6], "label": r[0], "root": r[2], "claude_config": unset(7), "gh": unset(10),
+            "before_end": unset(12)}
+
+
+def reviewer_env(space):
+    """The reviewer's environment, as wb-groom's judge gets it: the allowlist, the space's
+    claude_config (never one inherited from this session) and its judge_env."""
+    env = {k: v for k, v in os.environ.items()
+           if k in wb_review.ENV_KEEP or k.startswith("LC_") or k.startswith("FAKE_CLAUDE_")}
+    if space:
+        rc, out, _ = run([wb_space.WB_SPACES, "--judge-env"])
+        try:
+            extra = json.loads(out).get(space["label"]) if not rc else None
+        except (ValueError, AttributeError):
+            extra = None
+        env.update(extra or {})
+        if space["claude_config"]:
+            env["CLAUDE_CONFIG_DIR"] = space["claude_config"]
+    return env
+
+
+def review_step(top, main, base, number, head, rules, reviewer, started, deadline):
+    """Waits for the review, posts it, and puts the brief on (or takes it off). Returns (reasons
+    it waits for the owner, finished?)."""
+    reasons = []
+    if started:
+        review = {"error": started}
+    elif not reviewer.wait(deadline):
+        return reasons, False
+    else:
+        review = reviewer.result()
+    files = wb_review.changed(top, base)
+    if files is None:
+        reasons.append("git couldn't list the changed files")
+    hits = wb_review.touched(rules, files or [])
+    for g, files in hits:
+        reasons.append(f"it touches what {g['risk']} ({', '.join(files[:4])})")
+    found = []
+    if "error" in review:
+        reasons.append(f"the AI review didn't finish ({review['error']})")
+    else:
+        found = wb_review.important(review)
+        if found:
+            reasons.append(f"the AI review has {len(found)} important finding{'s' if len(found) != 1 else ''}")
+        print(f"→ AI review: {len(review['findings'])} finding(s), {len(found)} important")
+    rc, out, err = gh("pr", "view", str(number), "--json", "body,comments", cwd=top)
+    try:
+        view = json.loads(out) if not rc else None
+    except ValueError:
+        view = None
+    if not isinstance(view, dict):
+        print(f"  warning: couldn't read PR #{number} ({err or 'no answer'}), so its brief and review "
+              "comment weren't updated.", file=sys.stderr)
+        reasons.append("the pull request couldn't be read, so the review wasn't posted")
+        view = None
+    if view is not None and "error" not in review:
+        text = wb_review.comment(head, review)
+        terms = wb_review.leak_terms(main)
+        named = wb_review.leaks(text, terms) if terms is not None else None
+        if named is None or named:
+            why = ("its text couldn't be checked for private names" if named is None
+                   else "it names something private")
+            reasons.append(f"the AI review wasn't posted: {why} (it's in {reviewer.out_path})")
+        elif not any(wb_review.marker(head) in str(c.get("body", "")) for c in view.get("comments") or []
+                     if isinstance(c, dict)):
+            if post(top, ["pr", "comment", str(number)], text):
+                print(f"→ posted the AI review on PR #{number}")
+            else:
+                reasons.append("the AI review couldn't be posted")
+    if view is not None:
+        block = wb_review.brief(hits, found) if (hits or found) else None
+        body = str(view.get("body") or "")
+        new = wb_review.with_brief(body, block)
+        if new != body:
+            if post(top, ["pr", "edit", str(number)], new):
+                print(f"→ {'wrote the brief at the top of' if block else 'took the brief off'} PR #{number}")
+            else:
+                print(f"  warning: couldn't update PR #{number}'s brief.", file=sys.stderr)
+    return reasons, True
+
+
+def post(top, args, text):
+    with tempfile.NamedTemporaryFile("w", suffix=".md", delete=False) as f:
+        f.write(text)
+    try:
+        return not gh(*args, "--body-file", f.name, cwd=top)[0]
+    finally:
+        os.unlink(f.name)
 
 
 def gh_switch(account):
@@ -194,7 +295,7 @@ def ask(question):
     return sys.stdin.readline().strip().lower() in ("y", "yes")
 
 
-def ship(target, yes, method, wait):
+def ship(target, yes, method, wait, ask_only=False):
     deadline = time.monotonic() + wait
     rc, top, _ = git("rev-parse", "--show-toplevel", cwd=target)
     if rc:
@@ -242,6 +343,14 @@ def ship(target, yes, method, wait):
         print(f"✓ already merged by PR #{done['number']}. " + leaving(top))
         return 0
 
+    # Where the risk is: the default branch's review.toml, so a branch can't loosen its own rules.
+    rules, rules_why = wb_review.load(top, base)
+    if rules and rules["gate"]:
+        # before the push: a push publishes the branch, so a leak check after it is too late
+        print(f"→ gate: {rules['gate']}", flush=True)
+        if subprocess.run(["sh", "-c", rules["gate"]], cwd=top, stdin=subprocess.DEVNULL).returncode:
+            raise Stop("the gate failed, so nothing was pushed. Fix what it says, and run wb-ship again.")
+
     rc, out, err = git("push", "-u", "origin", branch, cwd=top)
     if rc:
         raise Stop(f"the push was rejected, so nothing more was done:\n{err}")
@@ -260,6 +369,11 @@ def ship(target, yes, method, wait):
         print(f"→ opened PR #{number}: {url}")
         bead.note(f"PR #{number} opened: {url}")
 
+    reviewer = started = None
+    if rules:
+        reviewer = wb_review.Reviewer(head)
+        started = reviewer.start(top, base, reviewer_env(space), CLAUDE)  # alongside CI, not after it
+
     state, rows = wait_for_checks(top, number, deadline)
     for name, bucket, link in rows:
         print(f"  {bucket or '?':<8} {name}{'  ' + link if link else ''}")
@@ -267,7 +381,8 @@ def ship(target, yes, method, wait):
         bad = ", ".join(n for n, b, _ in rows if b in ("fail", "cancel"))
         raise Stop(f"PR #{number} is red ({bad}), so it won't be merged. Fix it, commit, and run wb-ship again.")
     if state == PENDING:
-        print(f"PR #{number}'s checks are still running; run wb-ship again to keep waiting.")
+        print(f"PR #{number}'s checks are still running; run wb-ship again to keep waiting."
+              + (" (The AI review keeps going meanwhile.)" if reviewer else ""))
         return 11
     print(f"→ PR #{number}: " + ("no CI checks ran on it" if state == NONE else "all checks passed"))
 
@@ -282,10 +397,26 @@ def ship(target, yes, method, wait):
                           stdin=subprocess.DEVNULL).returncode:
             raise Stop(f"before_end failed, so PR #{number} won't be merged. Fix what it says, and run wb-ship again.")
 
+    if rules:
+        reasons, finished = review_step(top, main, base, number, head, rules, reviewer, started, deadline)
+        if not finished:
+            print(f"The AI review of PR #{number} is still running; run wb-ship again to keep waiting.")
+            return 11
+    else:
+        reasons = [rules_why or f"this repo has no {wb_review.CONFIG} on {base}"]
+    if state == NONE:
+        reasons.append("no CI checks ran")
+    if ask_only:
+        reasons.append("--ask")
+    unasked = False
     if yes:
         if len(yes) < 7 or not head.startswith(yes.lower()):
             raise Stop(f"HEAD is {head[:12]}, not the commit the yes was for ({yes}); nothing merged.")
+    elif not reasons:
+        print("→ low risk (no guarded path), CI green, AI review clean: merging without a yes")
+        unasked = True
     else:
+        print(f"→ waits for the owner: {'; '.join(reasons)}")
         how = method or "the repo's default method"
         answer = ask(f"Merge PR #{number} into {base} ({how})?")
         if not answer:
@@ -295,18 +426,21 @@ def ship(target, yes, method, wait):
     rc, out, err = gh("pr", "merge", str(number), f"--{how}", "--match-head-commit", head, cwd=top)
     if rc:
         raise Stop(f"GitHub didn't merge PR #{number}: {err or out or 'no reason given'}")
-    bead.note(f"PR #{number} merged into {base} by {how} at {head[:10]}.")
-    print(f"✓ PR #{number} merged into {base} by {how}. " + leaving(top))
+    alone, why = (" on its own", " (low risk, CI and AI review green)") if unasked else ("", "")
+    bead.note(f"PR #{number} merged{alone} into {base} by {how} at {head[:10]}{why}.")
+    print(f"✓ PR #{number} merged{alone} into {base} by {how}{why}. " + leaving(top))
     return 0
 
 
 def main(argv):
-    target, yes, method, wait = None, None, None, 540.0
+    target, yes, method, wait, ask_only = None, None, None, 540.0, False
     for a in argv:
         if a in ("-h", "--help"):
             print(__doc__.strip())
             return 0
-        if a.startswith("--yes="):
+        if a == "--ask":
+            ask_only = True
+        elif a.startswith("--yes="):
             yes = a.split("=", 1)[1]
         elif a.startswith("--method="):
             method = a.split("=", 1)[1]
@@ -329,7 +463,7 @@ def main(argv):
         print(f"wb-ship: no such folder: {target}", file=sys.stderr)
         return 2
     try:
-        return ship(target, yes, method, wait)
+        return ship(target, yes, method, wait, ask_only)
     except Stop as e:
         print(f"wb-ship: {e}", file=sys.stderr)
         return e.code
