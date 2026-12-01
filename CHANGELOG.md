@@ -4,6 +4,15 @@ What changed for you in each workbench release. Update with `wb-update`.
 
 ## Unreleased
 
+- Review where the risk is. In a repo whose default branch has `.workbench/review.toml`,
+  `wb-ship` runs the file's gate before the push (workbench's is the leak check). While CI runs,
+  a fresh read-only Claude session that didn't write the change reviews the pull request, and its
+  findings go on the pull request as a comment, unless they name something from your private
+  config. A pull request touching a guarded path (anything that could lose work, leak private
+  names, break an install, or change who merges), or with an important finding, gets a short
+  "what to check" brief at the top and waits for your yes as before. Everything else merges on
+  green without one (`--ask` turns that off), and the weekly review lists what merged without you.
+  Without the file, nothing changes.
 - A new space's first plan starts from the launcher: a space with beads but no plan and no
   grooming runs has `✦ start a plan` on its work screen. It opens the strategy session, which
   drafts the plan from the backlog. You no longer need a first `wb-groom run` to get there.

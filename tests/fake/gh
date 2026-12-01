@@ -10,6 +10,8 @@
 #                  last: a JSON list, or "none" (gh's "no checks reported", exit 1); [] without one
 #   pr merge       exits $FAKE_GH_MERGE_RC (default 0), saying $FAKE_GH_MERGE_ERR on stderr
 #   repo view      prints $FAKE_GH_REPO (default: squash is the viewer's default, all allowed)
+#   pr view        prints $FAKE_GH_VIEW (default: an empty body, no comments)
+#   pr comment, pr edit   append "== <subcommand>" and the --body-file's text to $FAKE_GH_BODIES
 if [ -n "${FAKE_GH_LOG:-}" ]; then
   echo "$*" >> "$FAKE_GH_LOG"
   [ -z "${GH_TOKEN:-}" ] || echo "token=$GH_TOKEN" >> "$FAKE_GH_LOG"
@@ -34,6 +36,15 @@ case "${1:-} ${2:-}" in
     rc=${FAKE_GH_MERGE_RC:-0}
     [ "$rc" = 0 ] || echo "${FAKE_GH_MERGE_ERR:-merge refused}" >&2
     exit "$rc" ;;
+  "pr view") v=${FAKE_GH_VIEW:-}; [ -n "$v" ] || v='{"body":"","comments":[]}'; printf '%s\n' "$v" ;;
+  "pr comment"|"pr edit")
+    sub=$2
+    while [ $# -gt 0 ]; do
+      if [ "$1" = --body-file ] && [ -n "${FAKE_GH_BODIES:-}" ]; then
+        { echo "== $sub"; cat "$2"; } >> "$FAKE_GH_BODIES"
+      fi
+      shift
+    done ;;
   "repo view")
     repo=${FAKE_GH_REPO:-}
     [ -n "$repo" ] || repo='{"viewerDefaultMergeMethod":"SQUASH","mergeCommitAllowed":true,"squashMergeAllowed":true,"rebaseMergeAllowed":true}'

@@ -13,6 +13,13 @@
 if [ -n "${FAKE_CLAUDE_LOG:-}" ]; then
   python3 -c 'import json, os, sys; e = os.environ; v = [n for n in e.get("FAKE_CLAUDE_LOG_VALUES", "").split(",") if n]; print(json.dumps({"argv": sys.argv[1:], "cwd": os.getcwd(), "config": e.get("CLAUDE_CONFIG_DIR"), "env": sorted(e), "values": {n: e.get(n) for n in v}}))' "$@" >> "$FAKE_CLAUDE_LOG"
 fi
+# As wb-ship's reviewer (FAKE_CLAUDE_REVIEW=TEXT): prints TEXT (what --output-format json would),
+# after FAKE_CLAUDE_SLEEP seconds, and exits FAKE_CLAUDE_RC.
+if [ -n "${FAKE_CLAUDE_REVIEW:-}" ]; then
+  [ -z "${FAKE_CLAUDE_SLEEP:-}" ] || sleep "$FAKE_CLAUDE_SLEEP"
+  printf '%s\n' "$FAKE_CLAUDE_REVIEW"
+  exit "${FAKE_CLAUDE_RC:-0}"
+fi
 if [ -z "${FAKE_CLAUDE_GROOM:-}" ]; then
   echo "FAKE-CLAUDE $*"
   exit 0
