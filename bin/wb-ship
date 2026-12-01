@@ -52,7 +52,7 @@ GH = os.environ.get("WB_GH", "gh")
 CLAUDE = os.environ.get("WB_CLAUDE", "claude")
 BD = os.environ.get("WB_BD", "bd")
 METHODS = ("merge", "squash", "rebase")
-GREEN, NONE, PENDING, RED = "green", "none", "pending", "red"
+GREEN, NONE, PENDING, RED, STALE = "green", "none", "pending", "red", "stale"
 
 
 class Stop(Exception):
@@ -227,8 +227,25 @@ class Bead:
             print(f"  warning: couldn't note that on {self.id}.", file=sys.stderr)
 
 
-def checks(top, number):
-    """(state, [(name, bucket, link)]) of the pull request's checks."""
+def github_head(top, number):
+    """The commit GitHub has as the pull request's head, or None if gh can't say."""
+    rc, out, _ = gh("pr", "view", str(number), "--json", "headRefOid", cwd=top)
+    try:
+        oid = json.loads(out).get("headRefOid") if not rc else None
+    except (ValueError, AttributeError):
+        oid = None
+    return oid if isinstance(oid, str) and oid else None
+
+
+def checks(top, number, head):
+    """(state, [(name, bucket, link)]) of the pull request's checks, for head alone.
+    gh pr checks reads the checks of whatever GitHub has as the pull request's head, with no
+    commit in its answer; just after a push that can still be the previous commit, whose green
+    run isn't this one's. So GitHub's head is read first: until it's ours, the answer is STALE,
+    which waits like pending. Read before the checks, a match holds for them too (heads only
+    move forward, and the merge is bound to head by --match-head-commit anyway)."""
+    if github_head(top, number) != head:
+        return STALE, []
     rc, out, err = gh("pr", "checks", str(number), "--json", "name,bucket,link", cwd=top)
     if rc and "no checks reported" in err:
         return NONE, []
@@ -246,22 +263,24 @@ def checks(top, number):
     return GREEN, rows
 
 
-def wait_for_checks(top, number, deadline):
+def wait_for_checks(top, number, head, deadline):
     """Checks until green, red, or the deadline (time.monotonic(), counted from wb-ship's start,
     so the push and the pull request come out of the same budget)."""
     interval = float(os.environ.get("WB_SHIP_INTERVAL", "10"))
     grace = float(os.environ.get("WB_SHIP_GRACE", "60"))
-    start = time.monotonic()
+    matched = None  # the grace runs from when GitHub has head, so a slow head can't use it up
     said = False
     while True:
-        state, rows = checks(top, number)
+        state, rows = checks(top, number, head)
         now = time.monotonic()
-        if state == NONE and now - start >= grace:
+        if state != STALE and matched is None:
+            matched = now
+        if state == NONE and now - matched >= grace:
             return NONE, rows
         if state in (GREEN, RED):
             return state, rows
         if now >= deadline:
-            return PENDING, rows
+            return (STALE if state == STALE else PENDING), rows
         if not said:
             print(f"→ waiting for PR #{number}'s checks (up to {int(deadline - now)}s more)", flush=True)
             said = True
@@ -374,12 +393,17 @@ def ship(target, yes, method, wait, ask_only=False):
         reviewer = wb_review.Reviewer(head)
         started = reviewer.start(top, base, reviewer_env(space), CLAUDE)  # alongside CI, not after it
 
-    state, rows = wait_for_checks(top, number, deadline)
+    state, rows = wait_for_checks(top, number, head, deadline)
     for name, bucket, link in rows:
         print(f"  {bucket or '?':<8} {name}{'  ' + link if link else ''}")
     if state == RED:
         bad = ", ".join(n for n, b, _ in rows if b in ("fail", "cancel"))
         raise Stop(f"PR #{number} is red ({bad}), so it won't be merged. Fix it, commit, and run wb-ship again.")
+    if state == STALE:
+        print(f"GitHub hasn't shown {head[:12]} as PR #{number}'s head yet (or gh couldn't say), so the"
+              " checks it has aren't this commit's; run wb-ship again to keep waiting."
+              + (" (The AI review keeps going meanwhile.)" if reviewer else ""))
+        return 11
     if state == PENDING:
         print(f"PR #{number}'s checks are still running; run wb-ship again to keep waiting."
               + (" (The AI review keeps going meanwhile.)" if reviewer else ""))

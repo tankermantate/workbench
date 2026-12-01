@@ -33,7 +33,12 @@ worktree by default:
    `skipping` count as passing; `fail` and `cancel` are red; anything else is pending. Checks
    often register a little after the push, so "no checks reported" counts as pending for
    `WB_SHIP_GRACE` seconds (60). After that, a pull request with no checks has no CI, which is
-   said and then treated as green.
+   said and then treated as green. `gh pr checks` reads whatever GitHub has as the pull
+   request's head and names no commit, and just after a push that can still be the previous
+   commit, green. So each poll first reads `gh pr view <n> --json headRefOid`: until it's HEAD
+   (or when gh can't say), the checks aren't HEAD's and it waits, never green and never "no CI";
+   the grace period starts only once GitHub has HEAD. Still so at the deadline is exit 11,
+   saying GitHub hasn't shown the commit yet.
 7. **The space's `before_end`** runs once CI is green, before any yes is asked for or acted on.
    It gets `end-session`'s variables (`WB_SHA` = HEAD, `WB_SPACE`, `WB_WORKTREE`, `WB_PROJECT`,
    `WB_SOURCE`, `WB_BRANCH`, `WB_BEAD`) and runs in the worktree's project folder. A failure is
@@ -120,11 +125,12 @@ for a space's own project, and draft pull requests.
 ## Tests
 
 `tests/test_wb_ship.sh` drives it against a real repo with a bare origin and the fake `gh`
-(`pr list/create/checks/merge`, `repo view`):
+(`pr list/create/checks/view/merge`, `repo view`):
 - refusals and nothing to ship;
 - green with no yes (exit 10, no merge), and a yes bound to the SHA;
 - red and cancelled, pending then green, still pending at the deadline;
 - checks registering after the grace period, skipped checks;
+- GitHub still on the previous head (its green checks don't count), then on HEAD, or unreadable;
 - reuse of an open pull request, already merged, a new pull request after a stale or closed one;
 - merge methods, and GitHub refusing the merge;
 - the terminal yes and no;
