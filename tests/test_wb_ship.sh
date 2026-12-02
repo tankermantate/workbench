@@ -3,12 +3,13 @@ source "$(dirname "$0")/lib.sh"
 T="$(newtmp)"; trap 'rm -rf "$T"' EXIT
 T="$(cd "$T" && pwd -P)"
 S="$REPO/bin/wb-ship"
-unset WB_SHIP_TTY FAKE_GH_PRS FAKE_GH_REPO FAKE_GH_CHECKS_FILE FAKE_GH_MERGE_RC
+unset WB_SHIP_TTY FAKE_GH_PRS FAKE_GH_REPO FAKE_GH_CHECKS_FILE FAKE_GH_MERGE_RC FAKE_GH_HEAD_FILE
 export WORKBENCH_CONFIG="$T/spaces.toml" WB_SHIP_INTERVAL=0 WB_SHIP_GRACE=0 FAKE_GH_LOG="$T/gh.log"
 conf() { printf '[[space]]\nname = "Acme"\nroot = "%s"\nworktrees = true\nspace_key = "acme"\n%s\n' "$1" "${2:-}" > "$WORKBENCH_CONFIG"; }
 wt() { local p="$1-wt-$(printf '%s' "$2" | tr / -)"; git -C "$1" worktree add -q -b "$2" "$p" main; printf '%s\n' "$p"; }
 commit() { echo "$2" > "$1/$2.txt"; git -C "$1" add "$2.txt"; git -C "$1" commit -q -m "add $2"; }
 checks() { printf '%s\n' "$@" > "$T/checks"; export FAKE_GH_CHECKS_FILE="$T/checks"; }
+heads() { printf '%s\n' "$@" > "$T/heads"; export FAKE_GH_HEAD_FILE="$T/heads"; }
 GREEN_JSON='[{"name":"tests","bucket":"pass","link":"https://ci/1"}]'
 log() { cat "$T/gh.log" 2>/dev/null; }
 fresh() { rm -f "$T/gh.log"; }
@@ -78,6 +79,33 @@ assert_eq "no checks after the grace period: green, waiting for a yes" "$rc" "10
 assert_contains "says no CI ran" "$out" "no CI checks"
 fresh; checks '[{"name":"docs","bucket":"skipping","link":""}]'
 "$S" "$w" >/dev/null 2>&1; assert_eq "skipped checks count as passing" "$?" "10"
+
+# ---- checks only count for the pushed commit: right after a push GitHub can still show the
+# PR's previous head, whose green run isn't this commit's
+old=0123456789abcdef0123456789abcdef01234567
+fresh; checks "$GREEN_JSON"; heads "$old"
+out=$("$S" --wait=0 "$w" 2>&1); rc=$?
+assert_eq "GitHub still on the previous head, its checks green: not green, exits 11" "$rc" "11"
+assert_not_contains "never says all checks passed" "$out" "all checks passed"
+assert_not_contains "nor prints a yes" "$out" "--yes="
+assert_contains "says GitHub hasn't the pushed commit yet" "$out" "GitHub hasn't shown ${sha:0:12}"
+fresh; checks none; heads "$old"
+out=$("$S" --wait=0 "$w" 2>&1); rc=$?
+assert_eq "previous head and no checks, past the grace period: still waiting, exits 11" "$rc" "11"
+assert_not_contains "not called no CI" "$out" "no CI checks"
+fresh; checks "$GREEN_JSON"; heads "$old" "$old" "$sha"
+"$S" --yes="$sha" "$w" >/dev/null 2>&1
+assert_eq "previous head, then the pushed one with green checks: merged" "$?" "0"
+assert_contains "merged" "$(log)" "pr merge 7"
+fresh; checks none "$GREEN_JSON"; heads "$old" "$old" "$sha"
+out=$(WB_SHIP_INTERVAL=1 WB_SHIP_GRACE=1 "$S" --yes="$sha" "$w" 2>&1)
+assert_contains "the grace period starts once GitHub has the pushed head" "$out" "all checks passed"
+assert_not_contains "... so a slow head isn't called no CI" "$out" "no CI checks"
+fresh; checks "$GREEN_JSON"; heads fail
+out=$("$S" --wait=0 "$w" 2>&1); rc=$?
+assert_eq "GitHub's head unreadable: not green, exits 11" "$rc" "11"
+assert_not_contains "and not called passed" "$out" "all checks passed"
+unset FAKE_GH_HEAD_FILE
 
 # ---- existing pull requests
 fresh; checks "$GREEN_JSON"

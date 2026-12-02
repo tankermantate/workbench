@@ -12,7 +12,9 @@ permissions:
 jobs:
   tests:
     # workbench targets macOS (zsh, bash 3.2, Apple Terminal), so its tests run there too.
-    runs-on: macos-latest
+    # Intel, not macos-latest (arm64): on 2026-12-01 the arm64 pool left jobs unacquired for
+    # 15 minutes at a time until GitHub cancelled them, over and over; same macOS either way.
+    runs-on: macos-15-intel
     timeout-minutes: 20
     steps:
       - uses: actions/checkout@v4

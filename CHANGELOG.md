@@ -4,6 +4,10 @@ What changed for you in each workbench release. Update with `wb-update`.
 
 ## Unreleased
 
+- `wb-ship` no longer calls a pull request green on the previous commit's checks. Right after a
+  push, GitHub can still show the old head with its passing run; `wb-ship` now waits until GitHub
+  has the pushed commit as the head, and only then counts checks (or starts the "no CI" grace).
+
 - Review where the risk is. In a repo whose default branch has `.workbench/review.toml`,
   `wb-ship` runs the file's gate before the push (workbench's is the leak check). While CI runs,
   a fresh read-only Claude session that didn't write the change reviews the pull request, and its
