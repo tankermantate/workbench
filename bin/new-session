@@ -141,6 +141,25 @@ if [ -n "$STORE" ]; then
     mkdir -p "$(dirname "$excl")"; echo "/$rel" >> "$excl"
   fi
   echo "→ beads: redirect → $STORE"
+  # Confirm bd follows it. bd 1.1.0 does, but a bd that read the worktree's own copy of the
+  # tracked .beads would put this session's bead writes in a store nobody else sees (what
+  # bd worktree does with a subfolder store; gastownhall/beads#6552). Checked before
+  # on_create and the claim, so a refusal leaves nothing half set up but the worktree.
+  if [ -z "${WB_SKIP_STORE_CHECK:-}" ]; then
+    if ! FOUND=$(ws_bd_store "$PROJECT"); then
+      echo "new-session: couldn't tell which bead store bd uses in $PROJECT ('bd where --json' failed or was slow)," >&2
+      echo "             so this session's bead writes might not reach $STORE." >&2
+      echo "             The worktree is at $WORKTREE; remove it with: end-session --force $WORKTREE" >&2
+      echo "             then try again, or skip this check with WB_SKIP_STORE_CHECK=1." >&2
+      exit 1
+    fi
+    if [ "$FOUND" != "$STORE" ]; then
+      echo "new-session: bd in the worktree uses $FOUND, not $STORE:" >&2
+      echo "             this session's bead writes would go to a store nobody else sees." >&2
+      echo "             The worktree is at $WORKTREE; remove it with: end-session --force $WORKTREE" >&2
+      exit 1
+    fi
+  fi
 fi
 
 # ---- the space's own setup
