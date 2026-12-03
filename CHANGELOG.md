@@ -4,6 +4,11 @@ What changed for you in each workbench release. Update with `wb-update`.
 
 ## Unreleased
 
+- `new-session` checks that bd in the new worktree uses the space's bead store (`bd where`), so a
+  session's bead writes can't land in a store nobody else sees. If bd names another store, or
+  can't say, it stops before `on_create` and the claim, keeps the worktree and tells you how to
+  remove it (`WB_SKIP_STORE_CHECK=1` skips the check).
+
 - `wb-ship` no longer calls a pull request green on the previous commit's checks. Right after a
   push, GitHub can still show the old head with its passing run; `wb-ship` now waits until GitHub
   has the pushed commit as the head, and only then counts checks (or starts the "no CI" grace).

@@ -14,6 +14,7 @@
 #             FAKE_BD_SLEEP sleeps first, FAKE_BD_WARN prints a Warning line first
 #             (FAKE_BD_WARN=bracket: a '[warn] …' line, which looks like JSON)
 #   update    sleeps $FAKE_BD_UPDATE_SLEEP, exits $FAKE_BD_UPDATE_RC (default 0)
+#   where     the store bd would use, following a redirect (see FAKE_BD_WHERE below)
 #   list      with FAKE_BD_HIDE_CLOSED set, leaves out closed beads unless --all, as bd does
 #   list --parent P  only P's children (closed ones only with --all)
 # FAKE_BD_STATEFUL=1 makes writes real against that same .beads/fake.json (wb-groom's apply and
@@ -173,6 +174,28 @@ PY
       exit $? ;;
     update) [ -z "${FAKE_BD_UPDATE_SLEEP:-}" ] || sleep "$FAKE_BD_UPDATE_SLEEP"
             exit "${FAKE_BD_UPDATE_RC:-0}" ;;
+    where)
+      # As bd 1.1.0 does (checked on a scratch repo): the nearest .beads up from here with a
+      # redirect, config.yaml or metadata.json; a redirect is read relative to that .beads'
+      # parent. FAKE_BD_WHERE: shadow = ignore the redirect (the worktree's own copy, the
+      # failure new-session guards against), fail = exit 1, junk = no JSON, slow = sleep 5.
+      case "${FAKE_BD_WHERE:-}" in
+        fail) echo "Error: dolt exploded" >&2; exit 1 ;;
+        junk) echo "not json"; exit 0 ;;
+        slow) sleep 5 ;;
+      esac
+      d=$PWD
+      while [ "$d" != / ] && ! { [ -f "$d/.beads/redirect" ] || [ -f "$d/.beads/config.yaml" ] \
+                                 || [ -f "$d/.beads/metadata.json" ]; }; do d=$(dirname "$d"); done
+      [ "$d" != / ] || { echo "Error: No active beads workspace found." >&2; exit 1; }
+      echo "Warning: noisy"   # bd can print warnings before its JSON
+      if [ -f "$d/.beads/redirect" ] && [ "${FAKE_BD_WHERE:-}" != shadow ]; then
+        p=$(cd "$d" && cd "$(cat .beads/redirect)" && pwd -P) || exit 1
+        printf '{"path": "%s", "redirected_from": "%s/.beads"}\n' "$p" "$d"
+      else
+        printf '{"path": "%s/.beads"}\n' "$d"
+      fi
+      exit 0 ;;
   esac
   case " $* " in
     *" --closed-after "*) if [ -f .beads/fake-closed.json ]; then cat .beads/fake-closed.json; else echo '[]'; fi; exit 0 ;;

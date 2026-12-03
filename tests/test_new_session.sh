@@ -16,7 +16,9 @@ cat > "$A/.beads/fake.json" <<'EOF'
 [{"id":"acme-a1","title":"Fix the Login Page!","issue_type":"bug","status":"open"},
  {"id":"acme-a2","title":"Add CSV export","issue_type":"feature","status":"open"},
  {"id":"acme-a3","title":"Hook fails here","issue_type":"task","status":"open"},
- {"id":"acme-a4","title":"Home folder","issue_type":"task","status":"open"}]
+ {"id":"acme-a4","title":"Home folder","issue_type":"task","status":"open"},
+ {"id":"acme-a5","title":"Shadow store","issue_type":"task","status":"open"},
+ {"id":"acme-a7","title":"Check skipped","issue_type":"task","status":"open"}]
 EOF
 git -C "$A" add app .beads; git -C "$A" commit -q -m app; git -C "$A" push -q
 # Beta: its own store, untracked; a safe space.
@@ -63,6 +65,7 @@ assert_contains "bead: claimed, appending to notes" "$(cat "$FAKE_BD_LOG")" \
 assert_eq "beads: redirect points at the real store" "$(cat "$WT/.beads/redirect")" \
   "$(perl -MFile::Spec -e 'print File::Spec->abs2rel($ARGV[0],$ARGV[1])' "$A/.beads" "$WT")"
 assert_eq "beads: the redirect doesn't dirty the worktree" "$(git -C "$WT" status --porcelain)" ""
+assert_contains "beads: bd's store is checked from the project folder" "$(cat "$FAKE_BD_LOG")" "where --json"
 if [ ! -e "$WT/app/.beads/redirect" ]; then ok "beads: a leftover .beads with no database is skipped"; else bad "beads: redirect went into the leftover app/.beads"; fi
 hook="$(cat "$HOOK_OUT")"
 assert_contains "hook: WB_SPACE" "$hook" "WB_SPACE=acme"
@@ -103,6 +106,38 @@ assert_contains "on_create fails: hook output shown" "$out" "hook-boom"
 assert_contains "on_create fails: says how to remove it" "$out" "end-session --force $W/acme-hook-fails-here"
 if [ -d "$W/acme-hook-fails-here" ]; then ok "on_create fails: worktree kept"; else bad "on_create fails: worktree kept"; fi
 assert_not_contains "on_create fails: bead not claimed" "$(cat "$FAKE_BD_LOG")" "update"
+
+# --- bd in the worktree finds its own copy of the tracked .beads, not the main store:
+# refused before on_create and the claim, worktree kept (wb-zj2)
+: > "$FAKE_BD_LOG"; rm -f "$HOOK_OUT"
+out="$(FAKE_BD_WHERE=shadow "$NS" acme-a5 --space acme --no-launch 2>&1)"; rc=$?
+assert_eq "shadow store: exit 1" "$rc" "1"
+assert_contains "shadow store: names the store bd found" "$out" "$W/acme-shadow-store/.beads"
+assert_contains "shadow store: names the store it should use" "$out" "$A/.beads"
+assert_contains "shadow store: says how to remove it" "$out" "end-session --force $W/acme-shadow-store"
+if [ -d "$W/acme-shadow-store" ]; then ok "shadow store: worktree kept"; else bad "shadow store: worktree kept"; fi
+if [ ! -e "$HOOK_OUT" ]; then ok "shadow store: on_create not run"; else bad "shadow store: on_create ran"; fi
+assert_not_contains "shadow store: bead not claimed" "$(cat "$FAKE_BD_LOG")" "update"
+assert_not_contains "shadow store: no WORKTREE_DIR line" "$out" "WORKTREE_DIR="
+# can't tell is refused too, and says how to skip the check
+for how in fail junk; do
+  out="$(FAKE_BD_WHERE=$how "$NS" acme $how where --no-launch 2>&1)"; rc=$?
+  assert_eq "bd where $how: exit 1" "$rc" "1"
+  assert_contains "bd where $how: says it couldn't tell" "$out" "couldn't tell which bead store"
+  assert_contains "bd where $how: says how to skip the check" "$out" "WB_SKIP_STORE_CHECK=1"
+done
+start=$SECONDS
+out="$(WB_BD_TIMEOUT=1 FAKE_BD_WHERE=slow "$NS" acme slow where --no-launch 2>&1)"; rc=$?
+took=$((SECONDS - start))
+assert_eq "bd where slow: exit 1" "$rc" "1"
+if [ "$took" -lt 4 ]; then ok "bd where slow: cut off (${took}s)"; else bad "bd where slow: waited ${took}s"; fi
+: > "$FAKE_BD_LOG"
+out="$(WB_SKIP_STORE_CHECK=1 FAKE_BD_WHERE=shadow "$NS" acme-a7 --space acme --no-launch 2>&1)"; rc=$?
+assert_eq "check skipped: starts" "$rc" "0"
+assert_not_contains "check skipped: bd where not run" "$(cat "$FAKE_BD_LOG")" "where"
+: > "$FAKE_BD_LOG"
+"$NS" loc no store --no-launch >/dev/null 2>&1
+assert_not_contains "no store: nothing to check" "$(cat "$FAKE_BD_LOG")" "where"
 
 # --- the main checkout on another branch is never moved
 git -C "$A" checkout -q -b side

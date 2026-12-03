@@ -72,7 +72,13 @@ listing the space keys.
    top that holds bd's `config.yaml` or `metadata.json`; a `.beads` without them, such as old exports
    left in a subfolder, is skipped, as bd skips it), the worktree gets the matching `.beads` folder (mode 700, created if git
    didn't check one out) with a `redirect` file pointing back at the real store, using bd's relative
-   path convention. Without it, bd in the worktree sees no database.
+   path convention. Without it, bd in the worktree sees no database. Then `bd where --json` in the
+   project folder must name that store (wb-zj2). bd 1.1.0 follows the redirect, the subfolder case
+   included, but a bd reading the worktree's own copy of the tracked `.beads` would put the
+   session's bead writes in a store nobody else sees. A different store, or no answer (bd missing,
+   failing, slow past `WB_BD_TIMEOUT`, no JSON), stops `new-session` with exit 1 before
+   `on_create` and the claim; the worktree stays and the message gives `end-session --force <path>`.
+   `WB_SKIP_STORE_CHECK=1` skips the check.
 6. **`on_create`**, if set (below).
 7. **Claim**, bead shape only: `bd update <id> --claim --append-notes "Branch: <branch> (worktree at
    <path>)" --set-metadata "wb_worktree=<path>"`. Append, not replace: `--notes` would erase the
@@ -211,6 +217,7 @@ before_end = 'test -f ~/.local/state/acme-predeploy/$WB_SHA || { echo "predeploy
 | `root` not in a git repo | error; exit 2; nothing created |
 | worktree path exists / branch checked out elsewhere | error; exit 1; nothing created |
 | `git fetch` fails | error; exit 1; nothing created |
+| bd in the worktree uses another store, or can't say which | exit 1; worktree kept; message names `end-session --force <path>`; `on_create` not run; bead not claimed |
 | `on_create` fails | exit 1; worktree kept; message names `end-session --force <path>`; bead not claimed |
 | claim fails | warning; session continues |
 | Ctrl-C during `new-session` from the launcher | the launcher's existing message (half-made worktree, `git worktree list`) |
@@ -285,7 +292,9 @@ top, which is the hand-written redirect's job. But:
 - When the space's store is in a subfolder of the repo (a project folder inside a larger repo,
   which `new-session` supports), bd in the new worktree resolves to the worktree's own copy of the
   tracked `.beads` files: an empty store that sees none of the beads. Still so in 1.3.2. The redirect
-  stays.
+  stays. (`bd worktree` writes its redirect at the repo top, which a subfolder store never reads.
+  `new-session`'s redirect sits beside the subfolder store, and bd 1.1.0 follows it: rechecked
+  2026-12-03, reads and writes both reaching the main store. Step 5's `bd where` check guards that.)
 - `create` takes no base: it branches from the current `HEAD`, not from `origin/<default>` after a
   fetch, and has no form for reusing a branch an earlier `end-session` kept.
 - A worktree inside the repo adds its path to the tracked `.gitignore`, which dirties the main

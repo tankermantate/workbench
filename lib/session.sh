@@ -86,6 +86,28 @@ sys.exit(1)
   [ -n "$BEAD_TITLE" ]
 }
 
+# ws_bd_store DIR: the store bd uses from DIR ('bd where --json'), resolved; returns 1
+# when bd can't say (missing, slow, failed, no JSON). Warning lines can come first.
+ws_bd_store() {
+  local out p
+  out=$(cd "$1" && ws_timeout "${WB_BD_TIMEOUT:-5}" "${WB_BD:-bd}" where --json 2>/dev/null </dev/null) \
+    || return 1
+  p=$(printf '%s' "$out" | python3 -c '
+import json, re, sys
+t = sys.stdin.read()
+for m in re.finditer(r"^\{", t, re.M):
+    try:
+        b = json.JSONDecoder().raw_decode(t[m.start():])[0]
+    except ValueError:
+        continue
+    if isinstance(b, dict) and b.get("path"):
+        print(b["path"]); sys.exit(0)
+sys.exit(1)
+' 2>/dev/null) || return 1
+  # Resolved, so /tmp and /private/tmp (macOS) compare equal.
+  (cd "$p" 2>/dev/null && pwd -P) || printf '%s\n' "$p"
+}
+
 # ws_has_store ROOT: ROOT has a bead store of its own — a .beads between it and
 # its repo's top. bd itself walks further up, into stores that aren't this space's.
 ws_has_store() {
