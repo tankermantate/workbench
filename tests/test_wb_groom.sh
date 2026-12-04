@@ -645,6 +645,24 @@ FAKE_CLAUDE_RC=1 FAKE_CLAUDE_OUT='{"type":"result","subtype":"success","is_error
 assert_eq "login expired: exit 10" "$rc" "10"
 assert_contains "login expired: summary quotes the judge's error" "$(cat "$(newest acme)/summary.md")" "the judge failed (exit 1): Failed to authenticate: OAuth session expired"
 assert_contains "login expired: summary says the fix" "$(cat "$(newest acme)/summary.md")" "log in again on the space's Claude account"
+# wb-5gf: a run that stops with nothing applied posts a macOS notification; a run that applied doesn't
+osa() { python3 -c "import json; r=[json.loads(l) for l in open('$T/osa.log')]; print(len(r)); [print(x[-2], '|', x[-1]) for x in r]" 2>/dev/null || echo 0; }
+rm -f "$T/osa.log"; FAKE_OSA_ARGV_LOG="$T/osa.log" FAKE_CLAUDE_RC=3 groom acme >/dev/null 2>&1
+assert_eq "notify: a failed judge posts one notification" "$(osa | head -1)" "1"
+assert_contains "notify: ... titled with the space" "$(osa)" "| workbench: grooming failed in acme"
+assert_contains "notify: ... saying why" "$(osa)" "the judge failed (exit 3); nothing applied"
+rm -f "$T/osa.log"; FAKE_OSA_ARGV_LOG="$T/osa.log" FAKE_CLAUDE_RC=1 FAKE_CLAUDE_OUT='{"type":"result","is_error":true,"result":"Failed to authenticate: OAuth session expired"}' \
+  groom acme >/dev/null 2>&1
+assert_contains "notify: an expired login says what fixes it" "$(osa)" "Claude login expired: log in again on the space's Claude account"
+rm -f "$T/osa.log"; FAKE_OSA_RC=1 FAKE_OSA_ERR=boom FAKE_CLAUDE_RC=3 groom acme >/dev/null 2>"$T/err"; rc=$?
+assert_eq "notify: a failing osascript doesn't change the exit" "$rc" "10"
+assert_not_contains "notify: ... nor shows its error" "$(cat "$T/err")" "boom"
+assert_contains "notify: ... and the summary is still written" "$(cat "$(newest acme)/summary.md")" "the judge failed (exit 3)"
+reset_stores; rm -f "$T/osa.log"; FAKE_OSA_ARGV_LOG="$T/osa.log" groom acme >/dev/null 2>&1
+assert_eq "notify: a run that applied posts nothing" "$(osa)" "0"
+reset_stores; rm -f "$T/osa.log"; FAKE_OSA_ARGV_LOG="$T/osa.log" FAKE_BD_UPDATE_FAIL_ID=acme-10 groom acme >/dev/null 2>&1
+assert_contains "notify: an apply that stopped partway posts too" "$(osa)" "apply stopped (exit 5); see apply.log"
+reset_stores; : > "$T/bd.log"
 # the judge leaves no decisions.json
 mkdir -p "$T/judge2"; printf 'I could not finish.\n' > "$T/judge2/summary.md"
 FAKE_CLAUDE_GROOM="$T/judge2" groom acme >/dev/null 2>"$T/err"; rc=$?

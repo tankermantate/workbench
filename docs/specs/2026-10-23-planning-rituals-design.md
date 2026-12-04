@@ -237,6 +237,13 @@ named there loses its wave (one named nowhere is not judged and keeps it).
   screen 1 says `grooming failed Sat, see summary` in place of `groomed Sat · review`, or
   `grooming failed Sat: Claude login expired, log in again` when `judge.json` reports an expired
   login (the fix is a fresh login on the space's Claude account). A later run supersedes it.
+- A run that fails doesn't wait for the launcher to be opened (wb-5gf): when it stops with nothing
+  applied, or apply stops partway, `wb-groom run` posts a macOS notification titled
+  `workbench: grooming failed in <space>` with the summary's first line, or, for an expired login,
+  `Claude login expired: log in again on the space's Claude account, then wb-groom run <space>`.
+  It goes through `osascript` (`WB_OSASCRIPT`), the text passed as arguments, and is fail-silent:
+  a notification that can't be posted never changes the run's exit or its summary. A run that
+  applied posts nothing.
 - A partial run (above) is still to review, flagged: screen 1 says `groomed Sat · partial · review`
   and its row `✦ review Saturday's grooming (partial: not the whole backlog)`.
 - Earlier runs still to review are counted after it: `groomed Sat · review · 4 earlier unreviewed`,
