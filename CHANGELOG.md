@@ -4,6 +4,11 @@ What changed for you in each workbench release. Update with `wb-update`.
 
 ## Unreleased
 
+- Claude Desktop can start a project: ask a chat to make one and it becomes a space (an idea or a
+  tool, as `+ new space` makes them) on the account Desktop is signed in as, in `~/dev` or that
+  account's area. The chat names it; workbench picks the folder, and refuses when it can't tell
+  which Claude config the account is. Then the chat can file the project's epic straight away.
+
 - Grooming you can trust unattended. A grooming run that fails (an expired Claude login, say)
   posts a macOS notification saying why, instead of waiting for you to open the launcher. The
   launcher counts earlier runs still to review (`groomed Sat · review · 4 earlier unreviewed`).

@@ -13,7 +13,10 @@ spaces with a bead store are visible. When either side can't be read, every tool
 Edits go through bd and keep grooming's rules: nothing closes, claims, defers or reopens;
 grooming's labels (wave:1, wave:2, icebox, attention) are left to grooming and the review;
 a protected bead (a label in the plan's protected.md, or any bead while the plan is missing
-or stale) can't lose priority or a protected label. Spec: docs/specs/2026-11-17-plan-in-claude-design.md
+or stale) can't lose priority or a protected label. create_space makes a new project through
+wb-new-space, only on the persona's own Claude account: its folder goes under ~/dev or in one of
+the persona's areas, never at a path the chat gives, and it refuses when it can't tell which
+claude_config is that account. Spec: docs/specs/2026-11-17-plan-in-claude-design.md
 
 WB_DESKTOP_DIR (Desktop's support folder), WB_BD, WB_PGREP, WB_PLANS_DIR and WB_TODAY are seams.
 """
@@ -31,6 +34,9 @@ import wb_groom  # noqa: E402  (lives in lib/; realpath, since install.sh links 
 
 BD = os.environ.get("WB_BD", "bd")
 WB_SPACES = os.path.join(os.path.dirname(ME), "wb-spaces")
+WB_NEW_SPACE = os.path.join(os.path.dirname(ME), "wb-new-space")
+KINDS = ("idea", "tool")
+NEW_SPACE_TIMEOUT = 600  # bd init alone may take 300s
 SERVER = "workbench"
 VERSION = "1"
 GROOMING_LABELS = {"wave:1", "wave:2", wb_groom.ICEBOX, wb_groom.ATTENTION}
@@ -94,12 +100,18 @@ def all_spaces():
     return out
 
 
-def persona_spaces():
-    """(account, the spaces Desktop's persona may see). Raises Refused, failing closed."""
+def persona():
+    """The account Desktop is signed in as. Raises Refused, failing closed."""
     acct = desktop_account()
     if not acct:
         raise Refused("workbench can't tell which account Claude Desktop is signed in as. "
                       "Sign in to the Desktop app, then try again.")
+    return acct
+
+
+def persona_spaces():
+    """(account, the spaces Desktop's persona may see). Raises Refused, failing closed."""
+    acct = persona()
     spaces = [s for s in all_spaces()
               if s["beads"] != "false" and os.path.isdir(os.path.join(s["root"], ".beads"))
               and config_account(s["claude_config"]) == acct]
@@ -203,6 +215,101 @@ def summary(b):
 
 
 # --- tools ---
+
+def persona_config(acct, rows):
+    """The claude_config a new space on this persona gets (None: the default, ~/.claude.json).
+    Only the configs spaces.toml already names count, never a folder found elsewhere; exactly one
+    may be signed in as the account, or it can't tell which the user means."""
+    hits = sorted({r["claude_config"] for r in rows} | {None}, key=lambda c: c or "")
+    hits = [c for c in hits if config_account(c) == acct]
+    if not hits:
+        raise Refused("No Claude Code config in spaces.toml is signed in as the account Claude Desktop uses, "
+                      "so a new space would land on another account and this chat couldn't see it. Make it "
+                      "from the terminal (the launcher's + new space), or give a space a claude_config "
+                      "signed in to this account first.")
+    if len(hits) > 1:
+        raise Refused("More than one Claude Code config in spaces.toml is signed in as this account, so "
+                      "workbench can't tell which one a new space should use. Make it from the terminal: "
+                      "wb-new-space asks.")
+    return hits[0]
+
+
+def persona_areas(acct):
+    """The areas (glob spaces) a new idea can go in that belong to this persona."""
+    try:
+        p = subprocess.run([sys.executable, WB_SPACES, "--areas"], capture_output=True, text=True, timeout=10)
+        found = json.loads(p.stdout) if p.returncode == 0 else None
+    except (OSError, subprocess.SubprocessError, ValueError):
+        found = None
+    if not isinstance(found, list):
+        raise Refused("workbench can't read its areas from spaces.toml.")
+    return [a for a in found if config_account(a.get("claude_config") or None) == acct]
+
+
+def tilde(p):
+    """A path for the chat: the home folder as ~, so the user's login name stays on the Mac."""
+    h = os.path.expanduser("~")
+    return "~" + p[len(h):] if p == h or p.startswith(h + os.sep) else p
+
+
+def t_create_space(args, acct, _spaces):
+    kind = args.get("kind")
+    if kind not in KINDS:
+        raise Refused(f"'kind' must be one of {', '.join(KINDS)}.")
+    name = text_arg(args, "name")
+    area = text_arg(args, "area", required=False)
+    rows = all_spaces()
+    cfg = persona_config(acct, rows)
+    areas = persona_areas(acct) if kind == "idea" else []
+    names = [a["name"] for a in areas]
+    if area is not None:
+        if kind != "idea":
+            raise Refused("Only an idea goes in an area; a tool is always its own space.")
+        if area not in names:
+            raise Refused(f"'{area}' is not one of this account's areas"
+                          f"{' (' + ', '.join(names) + ')' if names else '; it has none, so leave area out'}.")
+    elif len(areas) == 1:
+        area = names[0]  # as the launcher does: one area is used without asking
+    elif areas:
+        raise Refused(f"This account has several areas an idea can go in ({', '.join(names)}): ask the user "
+                      f"which, and pass it as area.")
+    argv = [sys.executable, WB_NEW_SPACE, "--json", "--kind", kind, "--name", name]
+    if area is not None:
+        argv += ["--area", area]  # the folder takes its area's account, which is this one
+    elif cfg:
+        argv += ["--account", cfg]
+    try:
+        p = subprocess.run(argv, capture_output=True, text=True, timeout=NEW_SPACE_TIMEOUT)
+    except subprocess.TimeoutExpired:
+        raise Refused(f"wb-new-space ran out of time. It may have left a folder called {name} (in ~/dev, or "
+                      f"its area): the user can check it and finish or remove it in the terminal.")
+    except (OSError, subprocess.SubprocessError) as e:
+        raise Refused(f"wb-new-space failed: {e}")
+    try:
+        res = json.loads(p.stdout)
+    except ValueError:
+        res = None
+    if not isinstance(res, dict):
+        raise Refused(f"wb-new-space failed: {(p.stderr or p.stdout).strip() or 'exit ' + str(p.returncode)}")
+    if not res.get("ok"):
+        # the folder and the steps done, not wb-new-space's own 'left': that ends in an rm -rf, and
+        # removing files is the user's call in the terminal, not a command to hand a chat
+        left = (f" It left {tilde(res['root'])} ({', '.join(res['done'])}): the user can finish or remove it "
+                f"in the terminal." if res.get("done") else "")
+        raise Refused(f"The space wasn't made: {res.get('error')}.{left}")
+    root = res["root"]
+    _, mine = persona_spaces()  # fail closed: the chat that made it must be able to see it
+    seen = next((s for s in mine if os.path.realpath(s["root"]) == os.path.realpath(root)), None)
+    if seen is None:
+        raise Refused(f"Made {tilde(root)}, but this account can't see it as a space. Check it in the terminal "
+                      f"(wb-doctor); nothing was removed.")
+    how = ("a branch per task, merged into main on this Mac" if res.get("worktrees")
+           else "a backlog, no branches")
+    return (f"Made {seen['label']} at {tilde(root)}: git and a backlog, {how}. It's one of this account's spaces now. "
+            f"Next: shape it with the user and file its epic with create_bead (space {seen['label']!r}): the why "
+            f"in description, decisions in design, open questions in notes; then its first beads. To build, "
+            f"the user opens a terminal and picks {seen['label']} in the launcher.")
+
 
 def t_list_spaces(args, acct, spaces):
     rows = []
@@ -339,6 +446,15 @@ TOOLS = {
                     _schema({"space": SPACE, "id": S, "title": S, "description": S, "append_notes": S,
                              "acceptance": S, "design": S, "type": TYPE, "priority": PRIO, "parent": S,
                              "add_labels": LABELS, "remove_labels": LABELS}, ["space", "id"])),
+    "create_space": (t_create_space, "Start a new project as a workbench space: a folder with git and a backlog, on "
+                     "this Claude account. kind 'idea' is notes and a backlog (in the account's area when it has "
+                     "one); 'tool' is its own space with a branch per task. The name is also its folder's; "
+                     "where the folder goes is workbench's choice, never a path. It makes folders and edits "
+                     "the user's config: agree the name and kind with the user before calling it.",
+                     _schema({"kind": {"type": "string", "enum": list(KINDS)},
+                              "name": {"type": "string", "description": "the project's name, also its folder's"},
+                              "area": {"type": "string", "description": "an idea only: which of the account's "
+                                       "areas, when it has several"}}, ["kind", "name"])),
     "add_dependency": (t_add_dependency, "Record that bead id can't start until depends_on is done (same space).",
                        _schema({"space": SPACE, "id": S, "depends_on": S}, ["space", "id", "depends_on"])),
 }
@@ -352,6 +468,17 @@ def call_tool(name, args):
         raise KeyError(name)
     if not isinstance(args, dict):
         raise Refused("arguments must be an object.")
+    if name == "create_space":
+        extra = sorted(set(args) - set(TOOLS[name][2]["properties"]))
+        if extra:
+            raise Refused(f"create_space doesn't take {', '.join(extra)}.")
+        # needs only the account: a persona must be able to make its first space. Every reply, a
+        # raw error included, shows the home folder as ~ (the spec's promise; it is the login name)
+        home = os.path.expanduser("~")
+        try:
+            return t_create_space(args, persona(), None).replace(home, "~")
+        except Refused as e:
+            raise Refused(str(e).replace(home, "~"))
     acct, spaces = persona_spaces()  # read on every call: Desktop may have switched account
     return TOOLS[name][0](args, acct, spaces)
 

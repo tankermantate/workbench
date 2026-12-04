@@ -29,7 +29,8 @@ Non-goals:
 - Taking over an existing folder (stays `wb-setup`'s job; see "Existing folders").
 - Anything on GitHub. Publishing a space (a private repo, push, PRs) is its own bead,
   wb-kvx.24.4, which adds "something to ship" to the question below once it works.
-- The Desktop chat tool (wb-kvx.24.2) and carrying ideas between Code and a chat (wb-kvx.24.3).
+- The Desktop chat tool (wb-kvx.24.2, since built: wb-mcp's `create_space`, in
+  `2026-11-17-plan-in-claude-design.md`) and carrying ideas between Code and a chat (wb-kvx.24.3).
 
 Anti-goals: a half-made space that the launcher can't read or `wb-doctor` flags; any private name
 (real space, account, path) in the repo; a busier first screen; asking more than a new project
