@@ -4,6 +4,16 @@ What changed for you in each workbench release. Update with `wb-update`.
 
 ## Unreleased
 
+- `wb-ship` never merges. It pushes, opens the pull request, waits for CI and reports: the checks,
+  and the pull request's labels (a repo's own risk tiers, say), review decision and auto-merge as
+  GitHub has them. Merging is GitHub's and the repo's: its required checks, its own auto-merge
+  workflow for what it calls low risk, and you on GitHub for the rest, so every merge is on
+  GitHub's record with who made it. Gone: `--yes`, `--ask`, `--method` (passing one says so),
+  the `before_end` run at merge time (it is `end-session`'s again), and `review.toml`'s
+  `[[guard]]` tables (ignored, with a warning). The gate before the push and the AI review stay;
+  the review is a comment on the pull request and decides nothing. Exit 10 is gone: green is 0.
+  Run `wb-ship` again after a merge and it notes the merge, and who made it, on the bead.
+
 - `new-session` checks that bd in the new worktree uses the space's bead store (`bd where`), so a
   session's bead writes can't land in a store nobody else sees. If bd names another store, or
   can't say, it stops before `on_create` and the claim, keeps the worktree and tells you how to

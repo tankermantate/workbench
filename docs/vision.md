@@ -158,15 +158,15 @@ app works, a roadmap page shows your tasks on the web and phone, and a guided fi
   is out (a once-a-day check you can turn off), and `wb-update` to bring you current in one step;
   a way to tell us how it's going without telemetry: GitHub issue forms for bugs and ideas, and
   an opt-in "tell us your setup" form; shipping after the commit (`wb-ship`: push, pull request,
-  CI, and the merge on your yes), with close-out recognising squash merges; a roadmap page in
+  CI and a report; merging stays GitHub's), with close-out recognising squash merges; a roadmap page in
   your own Claude account that opens on the web and the phone, showing each area's open tasks and
   taking changes (title, priority, a note, a new task), which a Claude Code session on your Mac
   applies under the same rules when you sync (`wb-roadmap sync`).
 - **Partly there:** areas exist as *spaces* (with an optional group), and epics and tasks exist as
   beads, but there is no initiative layer or roll-up across spaces. Shaping before code exists,
   but there is no light spec or acceptance-criteria step. Review on pull requests is built
-  (`wb-ship` runs an AI review and posts it, briefs you on risky changes and merges low-risk ones
-  on green) but has not yet merged a real pull request on its own.
+  (`wb-ship` runs an AI review and posts it as a comment); which pull requests merge on their own
+  is each repo's call on GitHub (its required checks and its own auto-merge), not workbench's.
 - **Not built:** planning by chat on the web or phone (the roadmap page takes changes there, but
   they wait for a sync from the Mac, and there is no continuous sync); releasing what merged; a single "vibe to strict" setting for how much
   workbench suggests.
@@ -247,7 +247,7 @@ part of the newcomer test of the getting-started guide (wb-kvx.21).
 | 9 | Sessions that keep their place | Restore, `wb-tabs`, `wb-tidy`, status lines, compaction recovery | A morning summary of what's in flight across everything | wb-kvx.9 |
 | 10 | A weekly rhythm | Weekly grooming, review, monthly strategy | Retro: what shipped this week against the goals | wb-kvx.10 |
 | 11 | Anyone can try it | macOS and Apple Terminal only | Other terminals first; other systems not planned yet | wb-kvx.11 |
-| 14 | Shipping moves through review | `wb-ship` runs a gate before the push, has a fresh Claude session review the pull request and posts it, puts a brief on changes touching a guarded path (`.workbench/review.toml`) and waits for your yes on those, and merges the rest on green | Seen working on a real low-risk pull request; the weekly review looking at what merged without you | wb-kvx.18 |
+| 14 | Shipping moves through review | `wb-ship` runs a gate before the push, has a fresh Claude session review the pull request and posts it as a comment, and reports CI and the repo's own labels; it never merges, so merging is GitHub's (required checks, a repo's own auto-merge, you) | Whether the AI review stays a local step or moves into each repo's CI; the weekly review looking at what merged | wb-6lr |
 
 ## Keeping this true
 

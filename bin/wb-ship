@@ -1,7 +1,7 @@
 #!/usr/bin/env python3
-"""wb-ship — the steps after the commit: push, pull request, CI, and the merge on a yes.
+"""wb-ship — the steps after the commit: push, pull request, CI, and a report. It never merges.
 
-  wb-ship [<worktree>] [--yes=<sha>] [--ask] [--method=merge|squash|rebase] [--wait=<secs>]
+  wb-ship [<worktree>] [--wait=<secs>]
 
 In the worktree (default: the folder you're in), on a branch other than the default one, with
 nothing uncommitted and an origin remote:
@@ -10,29 +10,26 @@ nothing uncommitted and an origin remote:
   3. waits for its CI checks, up to --wait seconds (default 540, under Claude's 10-minute
      command limit). Checks that haven't registered yet get WB_SHIP_GRACE seconds (default 60)
      to appear; after that a pull request with none counts as having no CI
-  4. on green, runs the space's before_end (as end-session would; a failure merges nothing), then
-     merges only on a yes: asked on a terminal, else given as --yes=<sha>, which must
-     name the commit CI checked. The merge is pinned to that commit (--match-head-commit), by
-     --method or else the repo's own default method. It never deletes the branch (end-session
-     does that), and never uses --admin or --auto.
+  4. reports: the checks, and what GitHub says of the pull request (its labels, as the repo's own
+     tiers set them, its review decision, auto-merge, and whether it's merged and by whom)
+
+Merging is GitHub's and the repo's: its required checks, its own auto-merge workflow for what it
+calls low risk, and a person on GitHub for the rest. wb-ship merges nothing, so the merge and who
+made it are on GitHub's record.
 
 Where the repo's default branch has .workbench/review.toml (lib/wb_review.py has its format):
   - its gate runs before the push; a failure pushes nothing
   - a fresh, read-only claude -p reviews the diff while CI runs, and its findings are posted on the
-    pull request (never when they name something from your private config)
-  - a pull request touching a guarded path, or with an important finding, gets a short brief at
-    the top of its description and waits for a yes, as above
-  - anything else merges on green without a yes (--ask: never). Without the file, every pull
-    request waits for a yes.
+    pull request as a comment (never when they name something from your private config). The
+    review decides nothing.
 
-Exit: 0 merged, already merged, or nothing to ship · 1 refused, red, a failed gate, or GitHub refused
-the merge · 2 usage · 10 green, waiting for a yes · 11 checks or the review still running: run
-wb-ship again.
+Exit: 0 green (reported), merged, or nothing to ship · 1 refused, red, or a failed gate · 2 usage
+· 11 checks or the review still running: run wb-ship again.
 
 The space's gh_account is switched to first, as new-session does. Its bead (the one linked to
-the worktree) gets a note when the pull request opens and when it merges.
+the worktree) gets a note when the pull request opens, and once when wb-ship finds it merged.
 WB_GH, WB_BD, WB_CLAUDE, WB_REVIEW_DIR (default ~/.cache/workbench/reviews), WB_REVIEW_TIMEOUT
-(seconds, default 900), WB_SHIP_INTERVAL (seconds between looks, default 10) and WB_SHIP_TTY are test seams.
+(seconds, default 900) and WB_SHIP_INTERVAL (seconds between looks, default 10) are test seams.
 """
 import json
 import os
@@ -51,7 +48,6 @@ import wb_review  # noqa: E402
 GH = os.environ.get("WB_GH", "gh")
 CLAUDE = os.environ.get("WB_CLAUDE", "claude")
 BD = os.environ.get("WB_BD", "bd")
-METHODS = ("merge", "squash", "rebase")
 GREEN, NONE, PENDING, RED, STALE = "green", "none", "pending", "red", "stale"
 
 
@@ -61,9 +57,10 @@ class Stop(Exception):
         self.code = code
 
 
-def leaving(top):
+def leaving(top, merged=True):
     """What ends the session once the work is merged: the launcher's close-out at /exit."""
-    return (f"When you /exit, the launcher removes this worktree once its bead is closed "
+    when = "" if merged else "Once it's merged, "
+    return (f"{when}{'w' if when else 'W'}hen you /exit, the launcher removes this worktree once its bead is closed "
             f"(a session started without the launcher: end-session {top}).")
 
 
@@ -131,64 +128,43 @@ def reviewer_env(space):
     return env
 
 
-def review_step(top, main, base, number, head, rules, reviewer, started, deadline):
-    """Waits for the review, posts it, and puts the brief on (or takes it off). Returns (reasons
-    it waits for the owner, finished?)."""
-    reasons = []
+def review_step(top, main, number, head, reviewer, started, deadline):
+    """Waits for the review and posts it as a comment. It decides nothing: what it finds is
+    reported, and merging stays GitHub's. Returns False while it's still running."""
     if started:
         review = {"error": started}
     elif not reviewer.wait(deadline):
-        return reasons, False
+        return False
     else:
         review = reviewer.result()
-    files = wb_review.changed(top, base)
-    if files is None:
-        reasons.append("git couldn't list the changed files")
-    hits = wb_review.touched(rules, files or [])
-    for g, files in hits:
-        reasons.append(f"it touches what {g['risk']} ({', '.join(files[:4])})")
-    found = []
     if "error" in review:
-        reasons.append(f"the AI review didn't finish ({review['error']})")
-    else:
-        found = wb_review.important(review)
-        if found:
-            reasons.append(f"the AI review has {len(found)} important finding{'s' if len(found) != 1 else ''}")
-        print(f"→ AI review: {len(review['findings'])} finding(s), {len(found)} important")
-    rc, out, err = gh("pr", "view", str(number), "--json", "body,comments", cwd=top)
+        print(f"→ AI review: it didn't finish ({review['error']})")
+        return True
+    found = wb_review.important(review)
+    print(f"→ AI review: {len(review['findings'])} finding(s), {len(found)} important")
+    rc, out, err = gh("pr", "view", str(number), "--json", "comments", cwd=top)
     try:
         view = json.loads(out) if not rc else None
     except ValueError:
         view = None
     if not isinstance(view, dict):
-        print(f"  warning: couldn't read PR #{number} ({err or 'no answer'}), so its brief and review "
-              "comment weren't updated.", file=sys.stderr)
-        reasons.append("the pull request couldn't be read, so the review wasn't posted")
-        view = None
-    if view is not None and "error" not in review:
-        text = wb_review.comment(head, review)
-        terms = wb_review.leak_terms(main)
-        named = wb_review.leaks(text, terms) if terms is not None else None
-        if named is None or named:
-            why = ("its text couldn't be checked for private names" if named is None
-                   else "it names something private")
-            reasons.append(f"the AI review wasn't posted: {why} (it's in {reviewer.out_path})")
-        elif not any(wb_review.marker(head) in str(c.get("body", "")) for c in view.get("comments") or []
-                     if isinstance(c, dict)):
-            if post(top, ["pr", "comment", str(number)], text):
-                print(f"→ posted the AI review on PR #{number}")
-            else:
-                reasons.append("the AI review couldn't be posted")
-    if view is not None:
-        block = wb_review.brief(hits, found) if (hits or found) else None
-        body = str(view.get("body") or "")
-        new = wb_review.with_brief(body, block)
-        if new != body:
-            if post(top, ["pr", "edit", str(number)], new):
-                print(f"→ {'wrote the brief at the top of' if block else 'took the brief off'} PR #{number}")
-            else:
-                print(f"  warning: couldn't update PR #{number}'s brief.", file=sys.stderr)
-    return reasons, True
+        print(f"  warning: couldn't read PR #{number} ({err or 'no answer'}), so the AI review wasn't posted "
+              f"(it's in {reviewer.out_path}).", file=sys.stderr)
+        return True
+    text = wb_review.comment(head, review)
+    terms = wb_review.leak_terms(main)
+    named = wb_review.leaks(text, terms) if terms is not None else None
+    if named is None or named:
+        why = ("its text couldn't be checked for private names" if named is None
+               else "it names something private")
+        print(f"  warning: the AI review wasn't posted: {why} (it's in {reviewer.out_path}).", file=sys.stderr)
+    elif not any(wb_review.marker(head) in str(c.get("body", "")) for c in view.get("comments") or []
+                 if isinstance(c, dict)):
+        if post(top, ["pr", "comment", str(number)], text):
+            print(f"→ posted the AI review on PR #{number}")
+        else:
+            print(f"  warning: couldn't post the AI review on PR #{number}.", file=sys.stderr)
+    return True
 
 
 def post(top, args, text):
@@ -225,6 +201,19 @@ class Bead:
     def note(self, text):
         if self.id and run([BD, "update", self.id, "--append-notes", text], cwd=self.source, timeout=30)[0]:
             print(f"  warning: couldn't note that on {self.id}.", file=sys.stderr)
+
+    def merged(self, number, base, by):
+        """Notes the merge, once: every later wb-ship run finds it merged again."""
+        if not self.id:
+            return
+        rc, out, _ = run([BD, "show", self.id, "--json"], cwd=self.source, timeout=30)
+        try:
+            data = json.loads(out) if not rc else None
+            notes = str((data[0] if isinstance(data, list) else data).get("notes") or "")
+        except (ValueError, AttributeError, IndexError, TypeError):
+            notes = ""  # unreadable: a second note beats a missing one
+        if f"PR #{number} merged" not in notes:
+            self.note(f"PR #{number} merged into {base}" + (f" by {by}" if by else "") + ".")
 
 
 def github_head(top, number):
@@ -287,34 +276,37 @@ def wait_for_checks(top, number, head, deadline):
         time.sleep(max(0.0, min(interval, deadline - now)))
 
 
-def merge_method(top, asked):
-    if asked:
-        return asked
-    rc, out, err = gh("repo", "view", "--json",
-                      "viewerDefaultMergeMethod,mergeCommitAllowed,squashMergeAllowed,rebaseMergeAllowed", cwd=top)
+def merger(pr):
+    """Who GitHub says merged it: a login, or None."""
+    by = pr.get("mergedBy") if isinstance(pr, dict) else None
+    login = by.get("login") if isinstance(by, dict) else None
+    return login if isinstance(login, str) and login else None
+
+
+def report(top, number):
+    """What GitHub says of the pull request, as it says it: wb-ship doesn't read the repo's tiers,
+    it shows them. Returns (merged?, who merged it)."""
+    rc, out, _ = gh("pr", "view", str(number), "--json",
+                    "state,mergedBy,labels,reviewDecision,autoMergeRequest,url", cwd=top)
     try:
-        repo = json.loads(out) if not rc else None
+        view = json.loads(out) if not rc else None
     except ValueError:
-        repo = None
-    if isinstance(repo, dict):
-        allowed = [m for m, k in (("merge", "mergeCommitAllowed"), ("squash", "squashMergeAllowed"),
-                                  ("rebase", "rebaseMergeAllowed")) if repo.get(k)]
-        default = str(repo.get("viewerDefaultMergeMethod") or "").lower()
-        if default in allowed:
-            return default
-        if len(allowed) == 1:
-            return allowed[0]
-    raise Stop("couldn't tell which merge method this repo uses; pass --method=merge, squash or rebase.")
+        view = None
+    if not isinstance(view, dict):
+        print(f"  (couldn't read PR #{number}'s labels or review state from GitHub)")
+        return False, None
+    labels = [str(l.get("name")) for l in view.get("labels") or [] if isinstance(l, dict) and l.get("name")]
+    if labels:
+        print(f"  labels: {', '.join(labels)}")
+    if view.get("reviewDecision"):
+        print(f"  review decision: {view['reviewDecision']}")
+    auto = view.get("autoMergeRequest")
+    if isinstance(auto, dict):
+        print(f"  auto-merge: on ({str(auto.get('mergeMethod') or '').lower() or 'the repo default'})")
+    return view.get("state") == "MERGED", merger(view)
 
 
-def ask(question):
-    if not (sys.stdin.isatty() or os.environ.get("WB_SHIP_TTY")):
-        return None
-    print(f"{question} [y/N] ", end="", flush=True)
-    return sys.stdin.readline().strip().lower() in ("y", "yes")
-
-
-def ship(target, yes, method, wait, ask_only=False):
+def ship(target, wait):
     deadline = time.monotonic() + wait
     rc, top, _ = git("rev-parse", "--show-toplevel", cwd=target)
     if rc:
@@ -338,32 +330,42 @@ def ship(target, yes, method, wait, ask_only=False):
     space = space_for(top, main)
     if space and space["gh"]:
         gh_switch(space["gh"])
-    source = project = None
+    source = None
     if space:
         prefix = git("rev-parse", "--show-prefix", cwd=space["root"])[1].rstrip("/")
         source = os.path.join(main, prefix) if prefix else main
-        project = os.path.join(top, prefix) if prefix and os.path.isdir(os.path.join(top, prefix)) else top
     bead = Bead(source, top)
 
     git("fetch", "--quiet", "origin", base, cwd=top)
-    if not git("merge-base", "--is-ancestor", "HEAD", f"origin/{base}", cwd=top)[0]:
-        print(f"✓ nothing to ship: every commit is already on {base}. " + leaving(top))
-        return 0
     rc, out, err = gh("pr", "list", "--head", branch, "--base", base, "--state", "all",
-                      "--json", "number,state,headRefOid,url", cwd=top)
+                      "--json", "number,state,headRefOid,url,mergedBy", cwd=top)
     try:
         prs = json.loads(out) if not rc else None
     except ValueError:
         prs = None
+    if not git("merge-base", "--is-ancestor", "HEAD", f"origin/{base}", cwd=top)[0]:
+        # merged by a merge commit (or never branched off): note the merge if a pull request made it
+        done = next((p for p in prs or [] if isinstance(p, dict) and p.get("state") == "MERGED"
+                     and p.get("headRefOid") == head), None)
+        if done:
+            bead.merged(done["number"], base, merger(done))
+        print(f"✓ nothing to ship: every commit is already on {base}. " + leaving(top))
+        return 0
     if not isinstance(prs, list):
         raise Stop(f"couldn't list pull requests with gh ({err or 'no answer'}); is it installed and logged in?")
     done = next((p for p in prs if p.get("state") == "MERGED" and p.get("headRefOid") == head), None)
     if done:
-        print(f"✓ already merged by PR #{done['number']}. " + leaving(top))
+        bead.merged(done["number"], base, merger(done))
+        by = merger(done)
+        print(f"✓ already merged by PR #{done['number']}{f' ({by})' if by else ''}. " + leaving(top))
         return 0
 
     # Where the risk is: the default branch's review.toml, so a branch can't loosen its own rules.
     rules, rules_why = wb_review.load(top, base)
+    if rules_why:
+        raise Stop(f"{rules_why}, so its gate can't be run and nothing was pushed. Fix it on {base}.")
+    for warning in (rules or {}).get("warnings", []):
+        print(f"  warning: {warning}", file=sys.stderr)
     if rules and rules["gate"]:
         # before the push: a push publishes the branch, so a leak check after it is too late
         print(f"→ gate: {rules['gate']}", flush=True)
@@ -398,7 +400,7 @@ def ship(target, yes, method, wait, ask_only=False):
         print(f"  {bucket or '?':<8} {name}{'  ' + link if link else ''}")
     if state == RED:
         bad = ", ".join(n for n, b, _ in rows if b in ("fail", "cancel"))
-        raise Stop(f"PR #{number} is red ({bad}), so it won't be merged. Fix it, commit, and run wb-ship again.")
+        raise Stop(f"PR #{number} is red ({bad}). Fix it, commit, and run wb-ship again.")
     if state == STALE:
         print(f"GitHub hasn't shown {head[:12]} as PR #{number}'s head yet (or gh couldn't say), so the"
               " checks it has aren't this commit's; run wb-ship again to keep waiting."
@@ -410,68 +412,37 @@ def ship(target, yes, method, wait, ask_only=False):
         return 11
     print(f"→ PR #{number}: " + ("no CI checks ran on it" if state == NONE else "all checks passed"))
 
-    # The space's before_end gate (a predeploy marker for this SHA, say) is what end-session
-    # checks before letting work go; a merge here puts the work beyond it (end-session skips it
-    # once the branch is merged), so it has to pass before the merge, not after.
-    if space and space["before_end"]:
-        print(f"→ before_end: {space['before_end']}", flush=True)
-        env = {**os.environ, "WB_SPACE": space["key"], "WB_WORKTREE": top, "WB_PROJECT": project,
-               "WB_SOURCE": source or "", "WB_BRANCH": branch, "WB_BEAD": bead.id or "", "WB_SHA": head}
-        if subprocess.run(["sh", "-c", space["before_end"]], cwd=project, env=env,
-                          stdin=subprocess.DEVNULL).returncode:
-            raise Stop(f"before_end failed, so PR #{number} won't be merged. Fix what it says, and run wb-ship again.")
-
-    if rules:
-        reasons, finished = review_step(top, main, base, number, head, rules, reviewer, started, deadline)
-        if not finished:
-            print(f"The AI review of PR #{number} is still running; run wb-ship again to keep waiting.")
-            return 11
-    else:
-        reasons = [rules_why or f"this repo has no {wb_review.CONFIG} on {base}"]
-    if state == NONE:
-        reasons.append("no CI checks ran")
-    if ask_only:
-        reasons.append("--ask")
-    unasked = False
-    if yes:
-        if len(yes) < 7 or not head.startswith(yes.lower()):
-            raise Stop(f"HEAD is {head[:12]}, not the commit the yes was for ({yes}); nothing merged.")
-    elif not reasons:
-        print("→ low risk (no guarded path), CI green, AI review clean: merging without a yes")
-        unasked = True
-    else:
-        print(f"→ waits for the owner: {'; '.join(reasons)}")
-        how = method or "the repo's default method"
-        answer = ask(f"Merge PR #{number} into {base} ({how})?")
-        if not answer:
-            print(f"Not merged. Merging is the owner's call: once they say yes, run: wb-ship --yes={head[:12]}")
-            return 10
-    how = merge_method(top, method)
-    rc, out, err = gh("pr", "merge", str(number), f"--{how}", "--match-head-commit", head, cwd=top)
-    if rc:
-        raise Stop(f"GitHub didn't merge PR #{number}: {err or out or 'no reason given'}")
-    alone, why = (" on its own", " (low risk, CI and AI review green)") if unasked else ("", "")
-    bead.note(f"PR #{number} merged{alone} into {base} by {how} at {head[:10]}{why}.")
-    print(f"✓ PR #{number} merged{alone} into {base} by {how}{why}. " + leaving(top))
+    if rules and not review_step(top, main, number, head, reviewer, started, deadline):
+        print(f"The AI review of PR #{number} is still running; run wb-ship again to keep waiting.")
+        return 11
+    merged, by = report(top, number)
+    if space and space["before_end"] and not merged:
+        # end-session skips before_end once the branch is merged, so it no longer guards a merge
+        print("  warning: this space's before_end runs at end-session only, which skips it once the branch "
+              "is merged; what must hold before a merge belongs in the repo's required checks on GitHub.",
+              file=sys.stderr)
+    if merged:
+        bead.merged(number, base, by)
+        print(f"✓ PR #{number} is merged into {base}{f' by {by}' if by else ''}. " + leaving(top))
+        return 0
+    print(f"✓ PR #{number} is {'open, with no CI' if state == NONE else 'green and open'}: merging is GitHub's "
+          f"(the repo's required checks, its own auto-merge, or a person on GitHub): {url}\n"
+          "  Run wb-ship again later to see whether it merged. " + leaving(top, merged=False))
     return 0
 
 
 def main(argv):
-    target, yes, method, wait, ask_only = None, None, None, 540.0, False
+    target, wait = None, 540.0
     for a in argv:
         if a in ("-h", "--help"):
             print(__doc__.strip())
             return 0
-        if a == "--ask":
-            ask_only = True
-        elif a.startswith("--yes="):
-            yes = a.split("=", 1)[1]
-        elif a.startswith("--method="):
-            method = a.split("=", 1)[1]
-            if method not in METHODS:
-                print(f"wb-ship: --method must be one of {', '.join(METHODS)}", file=sys.stderr)
-                return 2
-        elif a.startswith("--wait="):
+        if a == "--ask" or a.split("=", 1)[0] in ("--yes", "--method"):
+            print(f"wb-ship: {a.split('=', 1)[0]} is gone: wb-ship never merges. Merging is GitHub's: "
+                  "the repo's required checks, its own auto-merge, or a person merging the pull request there.",
+                  file=sys.stderr)
+            return 2
+        if a.startswith("--wait="):
             try:
                 wait = float(a.split("=", 1)[1])
             except ValueError:
@@ -487,7 +458,7 @@ def main(argv):
         print(f"wb-ship: no such folder: {target}", file=sys.stderr)
         return 2
     try:
-        return ship(target, yes, method, wait, ask_only)
+        return ship(target, wait)
     except Stop as e:
         print(f"wb-ship: {e}", file=sys.stderr)
         return e.code

@@ -150,7 +150,7 @@ A space with `worktrees = true` gives each piece of work its own git worktree an
 ```bash
 new-session <bead-id>              # worktree named after the bead; claims it in bd
 new-session <space-key> [topic]    # no bead: worktree named after the topic
-wb-ship [<worktree>]               # push, open the pull request, wait for CI, merge on a yes
+wb-ship [<worktree>]               # push, open the pull request, wait for CI, report (never merges)
 end-session [<worktree>]           # remove it by hand (the launcher does it when Claude exits)
 ```
 
@@ -160,7 +160,7 @@ store, runs the space's `on_create` hook, claims the bead and starts Claude.
 When Claude exits in a session the launcher started, the launcher runs `end-session --if-merged`
 on the worktree, so you don't have to: a branch that is merged, with its bead closed, goes (worktree
 and branch); anything else stays, with one line saying why (`kept acme-fix-login: 'feat/fix-login'
-is not merged into main yet.`), so a pull request waiting on your yes keeps its folder and its
+is not merged into main yet.`), so a pull request waiting to merge keeps its folder and its
 conversation. Worktrees whose pull request merges after you've left show up on the launcher's first
 screen as `✦ 2 finished worktrees, tidy?`, which runs `wb-tidy`.
 
@@ -172,15 +172,20 @@ says the pull request's head is the worktree's HEAD, so a squash merge needs no 
 without closing it: merged isn't the same as done.
 
 `wb-ship` is the step between: with the work committed, it pushes the branch (never forced),
-opens a pull request into the default branch (or reuses the open one), and waits up to nine
-minutes for its CI checks. Red never merges, and neither does a failing `before_end` (it runs
-once CI is green, as `end-session` would run it). On green it asks before merging; with no terminal
-(Claude running it) it stops and prints `wb-ship --yes=<sha>`, which merges only that commit,
-so a later push can't slip in. It merges by the repo's default method (`--method` overrides),
-leaves the branch for the close-out at `/exit`, and notes the pull request and the merge on the session's
-bead. A worktree session's opening prompt tells Claude to use it and to leave the yes to you.
-Exit codes: 0 merged (or nothing to ship), 1 refused or red, 10 green and waiting for a yes,
-11 checks still running. It needs [gh](https://cli.github.com), logged in.
+opens a pull request into the default branch (or reuses the open one), waits up to nine
+minutes for its CI checks, and reports: the checks, and what GitHub says of the pull request (its
+labels, such as a repo's own risk tiers, its review decision, whether auto-merge is on, and who
+merged it once it's merged). It never merges. Merging is GitHub's and the repo's: required checks,
+the repo's own auto-merge workflow for what it calls low risk, and you on GitHub for the rest, so
+every merge and who made it is on GitHub's record. Run it again later and it notes the merge on
+the session's bead, once; it notes the pull request when it opens. A worktree session's opening
+prompt tells Claude to use it and never to merge.
+
+With `.workbench/review.toml` on the repo's default branch, `wb-ship` first runs the file's `gate`
+command (a failure pushes nothing), and while CI runs a fresh read-only Claude session reviews
+the change and posts its findings on the pull request as a comment. The review decides nothing.
+Exit codes: 0 reported (green, merged, or nothing to ship), 1 refused, red or a failed gate,
+2 usage, 11 checks or the review still running. It needs [gh](https://cli.github.com), logged in.
 
 ## While you work
 
