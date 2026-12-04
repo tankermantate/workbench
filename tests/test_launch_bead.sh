@@ -45,14 +45,39 @@ assert_eq "locate: a remembered prefix is one bd call" "$(wc -l < "$T/bd.log" | 
 # a remembered store that no longer has the bead falls back to asking every store
 python3 - "$T/cache/workbench/bead-prefixes.json" "$T/side/beta" <<'PY'
 import json, sys
-d = json.load(open(sys.argv[1])); d["acme"] = sys.argv[2]; json.dump(d, open(sys.argv[1], "w"))
+d = json.load(open(sys.argv[1])); d["acme"] = [sys.argv[2]]; json.dump(d, open(sys.argv[1], "w"))
 PY
 assert_eq "locate: a stale remembered store falls back" "$(loc acme-a1)" "1	open	-"
+# two stores with one prefix (two clones of a repo): remembered or not, it refuses, never picks one
+cp "$WORKBENCH_CONFIG" "$T/spaces.toml.one"
+mkstore "$T/twin"; cp "$REPO/tests/fixtures/waves.json" "$T/twin/.beads/fake.json"
+printf '\n[[space]]\nname = "Twin"\nroot = "%s"\nbeads = true\n' "$T/twin" >> "$WORKBENCH_CONFIG"
+"$REPO/bin/wb-spaces" > "$T/spaces.tsv"
+out="$(loc acme-a1)"; rc=$?
+assert_eq "locate: two stores with the bead exit 1" "$rc" "1"
+assert_contains "locate: ... and name both" "$out" "more than one space has a bead acme-a1 (Acme, Twin)"
+"$REPO/bin/wb-backlog" summary "$T/acme" >/dev/null; "$REPO/bin/wb-backlog" summary "$T/twin" >/dev/null
+: > "$T/bd.log"
+out="$(loc acme-a1)"; rc=$?
+assert_eq "locate: ... remembered, it still refuses" "$rc" "1"
+assert_eq "locate: ... asking just the two" "$(grep -c '^show' "$T/bd.log")" "2"
+mv "$T/spaces.toml.one" "$WORKBENCH_CONFIG"; rm -rf "$T/twin"
+"$REPO/bin/wb-spaces" > "$T/spaces.tsv"
 
 # screen 1's counts read every store, so they teach the cache each store's prefix
 rm -f "$T/cache/workbench/bead-prefixes.json"
 "$REPO/bin/wb-backlog" summary "$T/side/beta" >/dev/null
-assert_contains "summary: a store read remembers its prefix" "$(cat "$T/cache/workbench/bead-prefixes.json" 2>&1)" "\"bee\": \"$(cd "$T/side/beta" && pwd -P)\""
+assert_contains "summary: a store read remembers its prefix" "$(cat "$T/cache/workbench/bead-prefixes.json" 2>&1)" "\"bee\": [\"$(cd "$T/side/beta" && pwd -P)\"]"
+# an empty store, or one bd can't read, has no bead to find: once read, a lookup skips it
+mkstore "$T/empty" "$T/broken"; echo '[]' > "$T/empty/.beads/fake.json"; : > "$T/broken/.beads/fake-missing"
+"$REPO/bin/wb-backlog" summary "$T/empty" >/dev/null; "$REPO/bin/wb-backlog" summary "$T/broken" >/dev/null
+assert_contains "summary: an empty or unreadable store is remembered with no prefix" \
+  "$(cat "$T/cache/workbench/bead-prefixes.json")" "\"\": [\"$(cd "$T/empty" && pwd -P)\", \"$(cd "$T/broken" && pwd -P)\"]"
+# screen 1 reads its stores in parallel: each keeps its entry
+for i in 1 2 3 4 5 6; do mkstore "$T/par$i"; printf '[{"id":"p%s-1","title":"x","status":"open"}]' $i > "$T/par$i/.beads/fake.json"; done
+for i in 1 2 3 4 5 6; do "$REPO/bin/wb-backlog" summary "$T/par$i" >/dev/null & done; wait
+assert_eq "summary: parallel reads lose no prefix" \
+  "$(python3 -c 'import json,sys; print(sum(k.startswith("p") for k in json.load(open(sys.argv[1]))))' "$T/cache/workbench/bead-prefixes.json")" "6"
 
 # ---- launch <bead-id>
 L() { (cd "$T/start" && zsh -f -c "source '$REPO/shell/workbench.zsh'; launch $1; print \"AFTER rc=\$? PWD=\$PWD\"" 2>&1 </dev/null); }
