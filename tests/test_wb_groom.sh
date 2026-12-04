@@ -417,6 +417,22 @@ apply --proposal "$(pnum priority)" >/dev/null 2>&1
 assert_contains "stopped run then a proposal, no edit: undo restores it" "$(undo 2>&1)" "acme-9: restored"
 assert_eq "... to its priority" "$(field acme-9 priority)" "2"
 
+# wb-bh8: the restore went through but undone.jsonl can't record it: say so, exit 8, no traceback
+fresh; printf '%s' '{"changes":[{"id":"acme-10","kind":"icebox","why":"w","protected":false}]}' > "$T/r/decisions.json"
+apply >/dev/null 2>&1; : > "$T/r/undone.jsonl"; chmod 444 "$T/r/undone.jsonl"   # readable, not appendable
+if [ "$(id -u)" != 0 ]; then
+  out="$(undo 2>&1)"; rc=$?
+  assert_eq "undo, unrecordable: exit 8" "$rc" "8"
+  assert_not_contains "... no traceback" "$out" "Traceback"
+  assert_contains "... says the bead was restored but not recorded" "$out" "acme-10: restored, but not recorded in undone.jsonl"
+  assert_eq "... the restore itself stands" "$(field acme-10 labels)" "[]"
+  chmod 644 "$T/r/undone.jsonl"
+  out="$(undo 2>&1)"; rc=$?
+  assert_eq "... a second undo refuses rather than write again, exit 8" "$rc" "8"
+  assert_contains "... naming the bead" "$out" "acme-10 changed since the run; not undone"
+fi
+chmod 644 "$T/r/undone.jsonl"
+
 # I3 and M4: undefer and close come back exactly, and note the op
 fresh; addbead '{"id":"acme-14","title":"Later","status":"deferred","priority":2,"labels":[],"defer_until":"2027-01-05T00:00:00Z","updated_at":"2026-10-01T00:00:00Z"}'
 printf '%s' '{"changes":[{"id":"acme-14","kind":"undefer","why":"back","protected":false},{"id":"acme-1","kind":"close","why":"done","protected":false}]}' > "$T/r/decisions.json"

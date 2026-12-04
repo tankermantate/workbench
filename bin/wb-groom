@@ -44,7 +44,8 @@
       Restores labels, priority, status and notes from before.jsonl (the first record of a
       bead wins) and appends no note; each is recorded in undone.jsonl and skipped on a second
       undo. A bead whose state no longer matches its applied.jsonl line is refused:
-      "ID changed since the run; not undone".
+      "ID changed since the run; not undone". A restore undone.jsonl can't record is reported
+      ("ID: restored, but not recorded in undone.jsonl") and exits 8.
 
   wb-groom status LABEL
       What the launcher offers for the space LABEL, as TSV lines (none when there is nothing):

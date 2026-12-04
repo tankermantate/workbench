@@ -172,7 +172,9 @@ written, the run applies nothing. After its writes `apply` reads each bead back 
 `applied.jsonl` (with that `updated_at`). `wb-groom undo <run> [<bead>]` restores labels, priority,
 status and notes exactly from `before.jsonl` (it appends no note) and records each bead in
 `undone.jsonl`; it refuses, naming the bead, when the bead no longer matches its `applied.jsonl`
-line, i.e. someone changed it since the run.
+line, i.e. someone changed it since the run. When the restore goes through but `undone.jsonl`
+can't be written, it says the bead was restored but not recorded and exits 8; a second undo then
+refuses that bead as changed, rather than write it again.
 
 ### Shared stores
 
