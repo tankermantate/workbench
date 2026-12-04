@@ -287,6 +287,7 @@ _wb_start_claimed() {
   [[ $wt == - ]] && wt="(no worktree recorded)"
   print -u2 "workbench: $id is a stale claim: it is in progress, but its worktree $wt is gone."
   print -u2 "           Release it with: bd update $id --status open"
+  [[ -n ${_wb_no_screen-} ]] && return 1   # launch <bead-id>: no screen to go back to
   print -nu2 "Press Enter to go back "   # fzf's redraw would hide the message otherwise
   read -r ans
   return 1
@@ -451,7 +452,7 @@ _wb_main() {
 # launch <bead-id>: straight into a session on a bead you already know, with no screens and
 # none of screen 1's counting. $1 the full bead id. Every refusal ends at a normal prompt.
 _wb_main_bead() {
-  local tmp=$1 id=$2 found i st wt
+  local tmp=$1 id=$2 found i st wt _wb_no_screen=1   # the helpers read it: no screen to return to
   local -a rows s f
   "$WORKBENCH_HOME/bin/wb-spaces" > $tmp/spaces.tsv || return 0   # it said why on stderr
   rows=("${(@f)$(<$tmp/spaces.tsv)}")

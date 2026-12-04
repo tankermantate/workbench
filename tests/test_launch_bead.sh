@@ -37,6 +37,7 @@ assert_contains "locate: ... and says so" "$out" "no space has a bead nope-9"
 out="$(loc a2)"; rc=$?
 assert_eq "locate: a short id exits 2" "$rc" "2"
 assert_contains "locate: ... and asks for the full one" "$out" "not a full bead id"
+assert_eq "locate: a '[warn] …' line before bd's JSON is skipped" "$(FAKE_BD_WARN=bracket loc acme-a2)" "1	open	-"
 # a known prefix asks its own store first: one bd call, not one per space
 : > "$T/bd.log"
 loc acme-a1 >/dev/null
@@ -65,6 +66,7 @@ out="$(L bee-1)"
 assert_contains "launch id: a plain space starts in its root" "$out" "DRY-RUN: cd $T/side/beta && env -u CLAUDE_CONFIG_DIR"
 out="$(L acme-c2)"
 assert_contains "launch id: a claim goes the claimed way (here, stale)" "$out" "acme-c2 is a stale claim"
+assert_not_contains "launch id: ... with no screen to go back to" "$out" "go back"
 : > "$T/ns.log"
 out="$(L acme-z1)"
 assert_contains "launch id: a closed bead refuses" "$out" "acme-z1 is closed"

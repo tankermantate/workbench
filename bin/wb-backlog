@@ -407,12 +407,18 @@ def show(root, bead_id):
                            timeout=TIMEOUT, start_new_session=True)
     except (OSError, subprocess.TimeoutExpired):
         return None
-    start = re.search(r"^\[", p.stdout, re.M)  # bd can print 'Warning: …' lines first
-    if p.returncode != 0 or not start:
+    if p.returncode != 0:
         return None
-    try:
-        data = json.loads(p.stdout[start.start():])
-    except json.JSONDecodeError:
+    # the first line-start '[' that parses: bd can print 'Warning: …' first, and '[warn] …'
+    # looks like JSON too (as in lib/session.sh)
+    data = None
+    for m in re.finditer(r"^\[", p.stdout, re.M):
+        try:
+            data = json.JSONDecoder().raw_decode(p.stdout[m.start():])[0]
+            break
+        except json.JSONDecodeError:
+            continue
+    if not isinstance(data, list):
         return None
     # exact: never a bead bd matched some other way
     return next((b for b in data if isinstance(b, dict) and b.get("id") == bead_id), None)
