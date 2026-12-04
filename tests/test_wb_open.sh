@@ -30,6 +30,11 @@ touch -t 202001010000 "$T/open/queue/1-acme-a1.json"
 "$O" claim >/dev/null 2>&1; rc=$?
 assert_eq "a ticket no tab took in time is never claimed" "$rc" "1"
 assert_eq "... and is cleared" "$(queued)" "0"
+# the claim window starts once the tab is asked for, not before a slow permission dialog
+printf '#!/usr/bin/env bash\ntouch -t 202001010000 "%s"/open/queue/*.json   # the dialog outlasted the window\necho tab\n' "$T" > "$T/slow-osa"
+chmod +x "$T/slow-osa"
+WB_OSASCRIPT="$T/slow-osa" "$O" acme-a1 >/dev/null 2>&1
+assert_eq "a slow permission dialog doesn't expire the bead" "$("$O" claim)" "acme-a1"
 
 # refusals: in the asking session, before any tab opens, leaving nothing queued
 rm -f "$T/osa.log"
@@ -47,6 +52,7 @@ refuses "a short id" "not a full bead id" "$O" a2
 refuses "not Apple Terminal" "only Apple Terminal" env TERM_PROGRAM=iTerm.app "$O" acme-a2
 refuses "no TERM_PROGRAM" "only Apple Terminal" env -u TERM_PROGRAM "$O" acme-a2
 refuses "no osascript" "osascript" env WB_OSASCRIPT="$T/none" "$O" acme-a2
+refuses "auto-start off: no tab would take it" "WORKBENCH_NO_LAUNCH" env WORKBENCH_NO_LAUNCH=1 "$O" acme-a2
 out="$("$O" 2>&1)"; rc=$?
 assert_eq "no bead id: usage, exit 2" "$rc" "2"
 

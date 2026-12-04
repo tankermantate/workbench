@@ -274,7 +274,9 @@ the asking session before any tab opens. Then it writes the bead to
 `~/.local/state/workbench/open/queue/` (`WB_OPEN_DIR`) and asks for a tab. The new tab's first
 prompt claims the bead (`wb-open claim`, an atomic rename, so two tabs never share one) and runs
 `launch <bead-id>`, after a `wb-restore` ticket and before the launcher. A bead no tab claims within
-60 seconds is dropped, so a later tab never starts on it by surprise.
+60 seconds of the tab being asked for (after any permission dialog) is dropped, so a later tab never
+starts on it by surprise. With `WORKBENCH_NO_LAUNCH` set, no new tab would run the launcher, so
+`wb-open` refuses.
 
 Terminal's scripting makes only windows (`do script`), so the tab is System Events pressing Cmd-T
 once Terminal is frontmost. That needs Accessibility for Terminal, once, and Automation for

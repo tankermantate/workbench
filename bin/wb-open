@@ -83,6 +83,10 @@ def open_tab(bead):
     if os.environ.get("TERM_PROGRAM") != "Apple_Terminal":
         return fail("only Apple Terminal is supported (it opens the tab with Cmd-T); "
                     f"in a new tab, run: launch {bead}")
+    if os.environ.get("WORKBENCH_NO_LAUNCH"):
+        # set in the shell's setup, it's in this environment and the new tab's alike: no launcher there to take the bead
+        return fail(f"WORKBENCH_NO_LAUNCH is set, so a new tab wouldn't start the session; "
+                    f"in a new tab, run: launch {bead}")
     if not shutil.which(OSASCRIPT):
         return fail(f"can't find osascript ({OSASCRIPT}), so no way to ask Terminal for a tab; "
                     f"in a new tab, run: launch {bead}")
@@ -115,6 +119,10 @@ def open_tab(bead):
             return fail("Terminal isn't allowed to press Cmd-T for you. Turn Terminal on in System Settings > "
                         "Privacy & Security > Accessibility, then run wb-open again.")
         return fail(f"couldn't open a new tab: {err}")
+    try:
+        os.utime(ticket)  # the claim window starts now, not before a permission dialog that took a while
+    except OSError:
+        pass  # a tab already took it
     if p.stdout.strip() == "window":
         print(f"no Terminal window was open, so a new window opens on {bead}.")
     else:
