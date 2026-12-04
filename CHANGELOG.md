@@ -4,6 +4,12 @@ What changed for you in each workbench release. Update with `wb-update`.
 
 ## Unreleased
 
+- `wb-open <bead-id>` opens a new Terminal tab already in a session on that bead, and leaves
+  the session you're in alone. Say "open acme-a2" to a session and it runs it. `launch <bead-id>`
+  starts a session on a bead straight away, with no screens. Both refuse an unknown or closed bead
+  before anything opens. Not a clickable link: inside Claude Code, option-click opens only web
+  links.
+
 - Grooming you can trust unattended. A grooming run that fails (an expired Claude login, say)
   posts a macOS notification saying why, instead of waiting for you to open the launcher. The
   launcher counts earlier runs still to review (`groomed Sat · review · 4 earlier unreviewed`).

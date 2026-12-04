@@ -73,6 +73,7 @@ assert_contains "start: binds from WB_BEAD" "$(binding s1)" '"bead": "acme-x1y"'
 assert_contains "start: context names the bead" "$ctx" "This session serves bead acme-x1y: Fix fabric PO search."
 assert_contains "start: context has the description" "$ctx" "Typing fabric PO matches scattered letters."
 assert_contains "start: context says to ask before switching" "$ctx" "Before you start work on a different bead"
+assert_contains "start: a fresh one opens with wb-open" "$ctx" "bin/wb-open <bead-id>"
 assert_not_contains "start: no acceptance line without criteria" "$ctx" "Acceptance:"
 assert_eq "start: names the session" "$(printf '%s' "$out" | j 'd["hookSpecificOutput"]["sessionTitle"]')" "x1y Fix fabric PO search"
 assert_contains "start: remembers the name" "$(binding s1)" '"named": "x1y Fix fabric PO search"'
@@ -141,6 +142,7 @@ before="$(binding p1)"; out="$(ptu p1 'bd update acme-q9z --claim')"
 assert_eq "switch: notice" "$(printf '%s' "$out" | msg)" "→ claimed q9z while this session is on x1y"
 assert_contains "switch: continue-here command" "$(printf '%s' "$out" | pctx)" "wb-focus acme-q9z"
 assert_contains "switch: start-fresh command" "$(printf '%s' "$out" | pctx)" "bd update acme-q9z --status open"
+assert_contains "switch: ... then wb-open opens its tab" "$(printf '%s' "$out" | pctx)" "bin/wb-open acme-q9z"
 assert_eq "switch: binding unchanged" "$(binding p1)" "$before"
 setstatus acme-big open
 assert_eq "claim that didn't take: silent" "$(ptu p1 'bd update acme-big --claim')" ""
@@ -251,6 +253,7 @@ printf '%s' '{"bead":"acme-e1","title":"x","root":"'"$S"'","since":"x","done":fa
 out="$(WB_WORKTREE="$T/wt" ptu w1 'bd close acme-e1')"; c="$(printf '%s' "$out" | pctx)"
 assert_contains "worktree close-out: still lists the epic's next work" "$(printf '%s' "$out" | msg)" "next here:  e4"
 assert_contains "worktree close-out: the next bead starts fresh from the launcher" "$c" "start acme-e4 from the workbench launcher in a fresh session"
+assert_contains "worktree close-out: ... or wb-open opens it in a new tab now" "$c" "bin/wb-open acme-e4"
 assert_not_contains "worktree close-out: no carrying on in this session" "$c" "wb-focus"
 out="$(setstatus acme-e3 in_progress; BEADS_ACTOR=Me WB_WORKTREE="$T/wt" ptu w1 'bd update acme-e3 --claim')"
 assert_contains "worktree: claiming the epic's next bead still recommends fresh" "$(printf '%s' "$out" | pctx)" "starting fresh is recommended"

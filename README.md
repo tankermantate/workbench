@@ -117,6 +117,10 @@ changes or isn't on a branch. `wb-update --version` prints the installed version
 - **esc:** a plain shell, in the folder the tab opened in (q in the numbered menu).
 - **`launch`:** brings the launcher back from any shell. **`launch <bead-id>`** (the full id, like
   `acme-a2`) skips the screens and starts the session on that bead, or resumes it where it's claimed.
+- **`wb-open <bead-id>`:** a new Terminal tab already in a session on that bead, while the session
+  you're in carries on. Say "open acme-a2" to a session and it runs it. The first time, macOS asks
+  to let Terminal control System Events. Turn Terminal on under Privacy & Security >
+  Accessibility, or `wb-open` will tell you to.
 - **`✦ more…`** (the last row of the first screen) holds the commands about workbench as a whole:
   `+ new space`, `✦ open tabs`, `✦ tidy worktrees` (`wb-tidy`), `✦ health check` (`wb-doctor`)
   and `✦ update` (`wb-update`). esc or `← back` returns to your spaces.

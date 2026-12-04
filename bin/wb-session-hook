@@ -31,8 +31,10 @@ DESC_MAX = 1500
 PICKS = 5  # next-here rows at close-out; the rest are counted
 # by full path: bin/wb-focus is on PATH only once install.sh has linked it
 FOCUS = shlex.quote(os.path.join(os.path.dirname(ME), "wb-focus"))
+OPEN = shlex.quote(os.path.join(os.path.dirname(ME), "wb-open"))
 ASK = ("Before you start work on a different bead (claiming it or setting it in progress), "
-       "ask the user whether to continue in this session or start a fresh one.")
+       "ask the user whether to continue in this session or start a fresh one. "
+       f"A fresh one: `{OPEN} <bead-id>` opens a new Terminal tab already in a session on it.")
 
 
 def settings():
@@ -209,7 +211,8 @@ def epic_closeout(root, bead):
                    f"Finish the close-out (commit and ship; the launcher removes the worktree at /exit "
                    f"once its work is merged), then "
                    f"tell the user to type /exit and start {pick[0]['id']} from the workbench launcher "
-                   f"in a fresh session (or the step the notes name).")
+                   f"in a fresh session (or the step the notes name); `{OPEN} {pick[0]['id']}` opens that "
+                   f"session in a new tab now, if they'd rather not wait for the /exit.")
     elif pick:
         ctx.append(f"Tell the user what is left in this epic so they can carry on while this "
                    f"session's context is fresh. Read the closed bead's notes (`bd show {bead['id']}`) "
@@ -278,8 +281,8 @@ def post_tool_use(h):
         ctxs.append(f"You just claimed {i}: {bead.get('title') or ''}, but this session is on "
                     f"{b['bead']}: {b.get('title') or ''}{closed_note}. "
                     f"Before working on {i}, ask the user: continue in this session (then run "
-                    f"`{FOCUS} {i}`), or start fresh (run `bd update {i} --status open` and tell "
-                    f"them to start {i} from the workbench launcher in a new tab){advice}.")
+                    f"`{FOCUS} {i}`), or start fresh (run `bd update {i} --status open`, then "
+                    f"`{OPEN} {i}`, which opens a new Terminal tab already in a session on it){advice}.")
         break
     out("PostToolUse", message="\n".join(msgs), context="\n\n".join(ctxs))
 

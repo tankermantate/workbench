@@ -264,6 +264,34 @@ but tabs are the usual way in). So:
   (every store read, screen 1's counts included, remembers its prefix in
   `~/.cache/workbench/bead-prefixes.json`), else every store at once. An id no space has, or more than one has, refuses and leaves a normal prompt (wb-alz.1).
 
+### Opening a bead in a new tab (`wb-open`)
+
+`wb-open <bead-id>` opens a new Terminal tab already in a session on that bead. A session runs it
+when you say "open <bead-id>" (its bead's context names the command), or you type
+`! wb-open <bead-id>`. The session you ask from is untouched. It checks the bead first, with the
+same `wb-backlog locate` as `launch <bead-id>`, so an unknown, ambiguous or closed bead refuses in
+the asking session before any tab opens. Then it writes the bead to
+`~/.local/state/workbench/open/queue/` (`WB_OPEN_DIR`) and asks for a tab. The new tab's first
+prompt claims the bead (`wb-open claim`, an atomic rename, so two tabs never share one) and runs
+`launch <bead-id>`, after a `wb-restore` ticket and before the launcher. A bead no tab claims within
+60 seconds is dropped, so a later tab never starts on it by surprise.
+
+Terminal's scripting makes only windows (`do script`), so the tab is System Events pressing Cmd-T
+once Terminal is frontmost. That needs Accessibility for Terminal, once, and Automation for
+Terminal to control System Events. Without either, `wb-open` says which setting to turn on, takes
+its bead back off the queue and exits 1. With no Terminal window open it opens a window and says
+so. It refuses outside Apple Terminal (`TERM_PROGRAM`) or without `osascript`, and says to run
+`launch <bead-id>` in a new tab instead. `install.sh` links it like every other command. There is
+nothing more to set up, because the permissions are macOS's to grant.
+
+Why not a link: the spike on 2026-12-04 (wb-alz.2) option-clicked links printed in a Claude Code
+session in Apple Terminal. Claude Code handles the click and opens only http(s) links. A
+`workbench://` URL with a registered handler did nothing, bare or as a markdown link. A `file://`
+link was revealed in Finder, whether to a `.command` file or to a document type the handler owned.
+A local `http://127.0.0.1` listener would work, but every click would go through a browser tab
+first, and any web page could reach it. Spike aside: LaunchServices ignores a handler app kept in a
+temp folder; one in `~/Applications` registers.
+
 **`q`, Esc or Ctrl-C on either screen leaves you at a normal prompt.** It is never stuck, and it
 never exits the window.
 
