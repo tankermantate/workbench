@@ -39,7 +39,8 @@
       --proposal N applies only proposal N of proposals.json (its before-state is appended
       to before.jsonl, its result to applied.jsonl): icebox, wave, unwave, priority, close,
       undefer, attention, unattention. merge, dep and date are applied by hand in review.
-      A full apply of a run that has a before.jsonl is refused, as is a proposal applied twice.
+      A full apply of a run that has a before.jsonl is refused, as is a proposal applied twice;
+      a proposal whose write failed (its applied.jsonl line has "error") may be applied again.
   wb-groom undo RUN_DIR [ID]
       Restores labels, priority, status and notes from before.jsonl (the first record of a
       bead wins) and appends no note; each is recorded in undone.jsonl and skipped on a second
@@ -193,7 +194,10 @@ def cmd_apply(run_dir, root, plan_dir, number, partial=False):
         p = proposals[number - 1]
         if p["kind"] in wb_groom.BY_HAND:
             return refuse(f"proposal {number} ({p['kind']}) is applied by hand in review")
-        if any(r.get("proposal") == number for r in wb_groom.read_jsonl(os.path.join(run_dir, "applied.jsonl"))):
+        # Only a try that went through counts: one that failed (an "error" row) may be tried again
+        # once the cause is fixed; it reads the bead afresh, and undo chains through its row.
+        if any(r.get("proposal") == number and not r.get("error")
+               for r in wb_groom.read_jsonl(os.path.join(run_dir, "applied.jsonl"))):
             return refuse(f"proposal {number} already applied")
         # the label an op names; wave, unwave and priority carry theirs in `to`
         value = {"icebox": wb_groom.ICEBOX, "attention": wb_groom.ATTENTION,

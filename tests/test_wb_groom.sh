@@ -417,6 +417,21 @@ apply --proposal "$(pnum priority)" >/dev/null 2>&1
 assert_contains "stopped run then a proposal, no edit: undo restores it" "$(undo 2>&1)" "acme-9: restored"
 assert_eq "... to its priority" "$(field acme-9 priority)" "2"
 
+# wb-wz2: a proposal whose write failed can be applied again once the cause is fixed
+fresh; cp "$T/D.json" "$T/r/decisions.json"; apply >/dev/null 2>&1
+PRI=$(pnum priority)
+FAKE_BD_UPDATE_FAIL_ID=acme-9 apply --proposal "$PRI" >/dev/null 2>"$T/err"
+assert_eq "retry: the first try fails, exit 5" "$?" "5"
+apply --proposal "$PRI" >"$T/out" 2>"$T/err"; rc=$?
+assert_eq "retry: a failed proposal applies on a second try, exit 0" "$rc" "0"
+assert_eq "retry: ... the bead has it" "$(field acme-9 priority)" "1"
+apply --proposal "$PRI" >/dev/null 2>"$T/err"; assert_eq "retry: ... and once it went through, a third is refused" "$?" "7"
+assert_contains "retry: ... as already applied" "$(cat "$T/err")" "already applied"
+out="$(undo acme-9 2>&1)"; rc=$?
+assert_eq "retry: undo takes the bead back, exit 0" "$rc" "0"
+assert_eq "retry: ... to its priority before the first try" "$(field acme-9 priority)" "2"
+assert_eq "retry: ... and its labels before the run" "$(field acme-9 labels)" "[]"
+
 # wb-bh8: the restore went through but undone.jsonl can't record it: say so, exit 8, no traceback
 fresh; printf '%s' '{"changes":[{"id":"acme-10","kind":"icebox","why":"w","protected":false}]}' > "$T/r/decisions.json"
 apply >/dev/null 2>&1; : > "$T/r/undone.jsonl"; chmod 444 "$T/r/undone.jsonl"   # readable, not appendable
