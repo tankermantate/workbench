@@ -28,57 +28,64 @@ out=$("$S" "$w" 2>&1); rc=$?
 assert_eq "nothing beyond main: exits 0" "$rc" "0"; assert_contains "says nothing to ship" "$out" "nothing to ship"
 assert_not_contains "and opens no pull request" "$(log)" "pr create"
 
-# ---- green, no terminal, no yes: stops for the owner, saying the exact command
+# ---- green: reported, never merged; merging is the repo's and GitHub's
 fresh; checks "$GREEN_JSON"
 w=$(wt "$h" feat/green); commit "$w" g; sha=$(git -C "$w" rev-parse HEAD)
 out=$("$S" "$w" 2>&1); rc=$?
-assert_eq "green without a yes: exits 10" "$rc" "10"
+assert_eq "green: exits 0" "$rc" "0"
 assert_eq "pushed the branch" "$(git -C "$h" ls-remote origin refs/heads/feat/green | cut -f1)" "$sha"
 assert_contains "opened the pull request against main from the branch" "$(log)" "pr create --base main --head feat/green --fill"
 assert_contains "names it" "$out" "PR #7"
-assert_contains "says merging is the owner's call, with the command bound to this commit" "$out" "wb-ship --yes=${sha:0:12}"
+assert_contains "says merging is GitHub's" "$out" "merging is GitHub's"
+assert_contains "... with where to merge it" "$out" "https://github.com/acme/app/pull/7"
 assert_not_contains "merged nothing" "$(log)" "pr merge"
+assert_not_contains "prints no yes to run" "$out" "--yes="
+assert_contains "says the worktree goes once it's merged" "$out" "Once it's merged, when you /exit"
 
-# ---- the yes, bound to the commit CI checked
+# ---- the report: the repo's own labels, review decision and auto-merge, read from GitHub
 fresh; checks "$GREEN_JSON"
-out=$("$S" --yes="${sha:0:12}" "$w" 2>&1); rc=$?
-assert_eq "yes on green: exits 0" "$rc" "0"
-assert_contains "merges exactly the checked head, by the repo's default method" "$(log)" "pr merge 7 --squash --match-head-commit $sha"
-for f in --delete-branch --admin --auto; do assert_not_contains "never $f" "$(log)" "$f"; done
-assert_contains "reuses the open pull request" "$out" "PR #7"
-assert_contains "says how to end the session" "$out" "end-session"
-assert_contains "... which is /exit: the launcher ends it" "$out" "When you /exit, the launcher removes this worktree"
-
+out=$(FAKE_GH_VIEW='{"state":"OPEN","labels":[{"name":"tier:A"},{"name":"docs"}],"reviewDecision":"REVIEW_REQUIRED","autoMergeRequest":{"mergeMethod":"SQUASH"},"url":"https://github.com/acme/app/pull/7"}' "$S" "$w" 2>&1); rc=$?
+assert_eq "report: exits 0" "$rc" "0"
+assert_contains "report: the repo's labels, as they are" "$out" "labels: tier:A, docs"
+assert_contains "report: the review decision" "$out" "REVIEW_REQUIRED"
+assert_contains "report: auto-merge is on" "$out" "auto-merge: on"
 fresh; checks "$GREEN_JSON"
-out=$("$S" --yes=0000000deadbeef "$w" 2>&1); rc=$?
-assert_eq "a yes for another commit: refused" "$rc" "1"
-assert_contains "and says HEAD isn't what was approved" "$out" "not the commit"
-assert_not_contains "merged nothing" "$(log)" "pr merge"
+out=$(FAKE_BD_LOG="$T/bd.log" FAKE_GH_VIEW='{"state":"MERGED","mergedBy":{"login":"app/github-actions"},"labels":[],"url":"u"}' "$S" "$w" 2>&1); rc=$?
+assert_eq "merged by the repo's own workflow while it waited: exits 0" "$rc" "0"
+assert_contains "... and says who merged it" "$out" "merged into main by app/github-actions"
+assert_not_contains "... merging nothing itself" "$(log)" "pr merge"
 
-# ---- red never merges
+# ---- the old merge flags are gone, and say so
+for f in --yes="${sha:0:12}" --ask --method=squash; do
+  fresh; out=$("$S" "$f" "$w" 2>&1); rc=$?
+  assert_eq "$f: usage" "$rc" "2"
+  assert_contains "$f: says wb-ship doesn't merge" "$out" "never merges"
+  assert_not_contains "$f: merged nothing" "$(log)" "pr merge"
+done
+
+# ---- red
 fresh; checks '[{"name":"tests","bucket":"fail","link":"https://ci/2"},{"name":"lint","bucket":"pass","link":""}]'
-out=$("$S" --yes="$sha" "$w" 2>&1); rc=$?
+out=$("$S" "$w" 2>&1); rc=$?
 assert_eq "red: exits 1" "$rc" "1"; assert_contains "names the failing check" "$out" "tests"
-assert_not_contains "red: merged nothing, even with a yes" "$(log)" "pr merge"
 fresh; checks '[{"name":"tests","bucket":"cancel","link":""}]'
-"$S" --yes="$sha" "$w" >/dev/null 2>&1; assert_eq "cancelled counts as red" "$?" "1"
+"$S" "$w" >/dev/null 2>&1; assert_eq "cancelled counts as red" "$?" "1"
 
 # ---- waiting
 fresh; checks '[{"name":"tests","bucket":"pending","link":""}]' "$GREEN_JSON"
-"$S" --yes="$sha" "$w" >/dev/null 2>&1; assert_eq "pending, then green: merged" "$?" "0"
+out=$("$S" "$w" 2>&1); assert_eq "pending, then green: exits 0" "$?" "0"; assert_contains "... all passed" "$out" "all checks passed"
 fresh; checks '[{"name":"tests","bucket":"pending","link":""}]'
 out=$("$S" --wait=0 "$w" 2>&1); rc=$?
 assert_eq "still pending at the deadline: exits 11" "$rc" "11"; assert_contains "and says to run it again" "$out" "run wb-ship again"
 fresh; checks none "$GREEN_JSON"
-WB_SHIP_GRACE=60 "$S" --yes="$sha" "$w" >/dev/null 2>&1
+out=$(WB_SHIP_GRACE=60 "$S" "$w" 2>&1)
 assert_eq "no checks yet, inside the grace period: waits for them" "$?" "0"
-assert_contains "and merged once they passed" "$(log)" "pr merge"
+assert_contains "and reports them once they passed" "$out" "all checks passed"
 fresh; checks none
 out=$("$S" "$w" 2>&1); rc=$?
-assert_eq "no checks after the grace period: green, waiting for a yes" "$rc" "10"
+assert_eq "no checks after the grace period: reported, exits 0" "$rc" "0"
 assert_contains "says no CI ran" "$out" "no CI checks"
 fresh; checks '[{"name":"docs","bucket":"skipping","link":""}]'
-"$S" "$w" >/dev/null 2>&1; assert_eq "skipped checks count as passing" "$?" "10"
+out=$("$S" "$w" 2>&1); assert_contains "skipped checks count as passing" "$out" "all checks passed"
 
 # ---- checks only count for the pushed commit: right after a push GitHub can still show the
 # PR's previous head, whose green run isn't this commit's
@@ -87,18 +94,17 @@ fresh; checks "$GREEN_JSON"; heads "$old"
 out=$("$S" --wait=0 "$w" 2>&1); rc=$?
 assert_eq "GitHub still on the previous head, its checks green: not green, exits 11" "$rc" "11"
 assert_not_contains "never says all checks passed" "$out" "all checks passed"
-assert_not_contains "nor prints a yes" "$out" "--yes="
 assert_contains "says GitHub hasn't the pushed commit yet" "$out" "GitHub hasn't shown ${sha:0:12}"
 fresh; checks none; heads "$old"
 out=$("$S" --wait=0 "$w" 2>&1); rc=$?
 assert_eq "previous head and no checks, past the grace period: still waiting, exits 11" "$rc" "11"
 assert_not_contains "not called no CI" "$out" "no CI checks"
 fresh; checks "$GREEN_JSON"; heads "$old" "$old" "$sha"
-"$S" --yes="$sha" "$w" >/dev/null 2>&1
-assert_eq "previous head, then the pushed one with green checks: merged" "$?" "0"
-assert_contains "merged" "$(log)" "pr merge 7"
+out=$("$S" "$w" 2>&1)
+assert_eq "previous head, then the pushed one with green checks: exits 0" "$?" "0"
+assert_contains "... green" "$out" "all checks passed"
 fresh; checks none "$GREEN_JSON"; heads "$old" "$old" "$sha"
-out=$(WB_SHIP_INTERVAL=1 WB_SHIP_GRACE=1 "$S" --yes="$sha" "$w" 2>&1)
+out=$(WB_SHIP_INTERVAL=1 WB_SHIP_GRACE=1 "$S" "$w" 2>&1)
 assert_contains "the grace period starts once GitHub has the pushed head" "$out" "all checks passed"
 assert_not_contains "... so a slow head isn't called no CI" "$out" "no CI checks"
 fresh; checks "$GREEN_JSON"; heads fail
@@ -112,7 +118,7 @@ fresh; checks "$GREEN_JSON"
 export FAKE_GH_PRS='[{"number":9,"state":"OPEN","headRefOid":"x","url":"https://github.com/acme/app/pull/9"}]'
 out=$("$S" "$w" 2>&1)
 assert_not_contains "an open pull request is reused" "$(log)" "pr create"; assert_contains "and named" "$out" "PR #9"
-fresh; export FAKE_GH_PRS="[{\"number\":5,\"state\":\"MERGED\",\"headRefOid\":\"$sha\",\"url\":\"u\"}]"
+fresh; export FAKE_GH_PRS="[{\"number\":5,\"state\":\"MERGED\",\"headRefOid\":\"$sha\",\"url\":\"u\",\"mergedBy\":{\"login\":\"owner\"}}]"
 out=$("$S" "$w" 2>&1); rc=$?
 assert_eq "already merged at this HEAD: exits 0" "$rc" "0"; assert_contains "says so" "$out" "already merged by PR #5"
 assert_not_contains "and opens nothing" "$(log)" "pr create"
@@ -121,34 +127,21 @@ checks "$GREEN_JSON"; "$S" "$w" >/dev/null 2>&1
 assert_contains "a merged PR behind HEAD or a closed one: a new pull request" "$(log)" "pr create"
 unset FAKE_GH_PRS
 
-# ---- merge method
-fresh; checks "$GREEN_JSON"; "$S" --yes="$sha" --method=merge "$w" >/dev/null 2>&1
-assert_contains "--method=merge" "$(log)" "pr merge 7 --merge --match-head-commit"
-fresh; checks "$GREEN_JSON"; FAKE_GH_REPO='{"viewerDefaultMergeMethod":"REBASE","mergeCommitAllowed":false,"squashMergeAllowed":false,"rebaseMergeAllowed":true}' \
-  "$S" --yes="$sha" "$w" >/dev/null 2>&1
-assert_contains "the repo's default: rebase" "$(log)" "pr merge 7 --rebase"
-fresh; checks "$GREEN_JSON"; out=$(FAKE_GH_REPO='oops' "$S" --yes="$sha" "$w" 2>&1); rc=$?
-assert_eq "repo settings unreadable and no --method: refused" "$rc" "1"; assert_contains "says to pass one" "$out" "--method"
-assert_not_contains "and merges nothing" "$(log)" "pr merge"
-out=$("$S" --method=fast "$w" 2>&1); assert_eq "a bad --method: usage" "$?" "2"
-
-fresh; checks "$GREEN_JSON"; out=$(FAKE_GH_MERGE_RC=1 FAKE_GH_MERGE_ERR="Pull request is not mergeable: the base branch policy" "$S" --yes="$sha" "$w" 2>&1); rc=$?
-assert_eq "GitHub refuses the merge: exits 1" "$rc" "1"; assert_contains "with gh's reason" "$out" "base branch policy"
-
-# ---- asking on a terminal
-fresh; checks "$GREEN_JSON"; out=$(echo n | WB_SHIP_TTY=1 "$S" "$w" 2>&1); rc=$?
-assert_eq "terminal, no: exits 10" "$rc" "10"; assert_contains "asked" "$out" "Merge PR #7 into main"
-assert_not_contains "no: merged nothing" "$(log)" "pr merge"
-fresh; checks "$GREEN_JSON"; echo y | WB_SHIP_TTY=1 "$S" "$w" >/dev/null 2>&1
-assert_eq "terminal, yes: exits 0" "$?" "0"; assert_contains "yes: merged" "$(log)" "pr merge 7 --squash"
-
-# ---- its bead hears about it
+# ---- its bead hears about it: the pull request when it opens, the merge once GitHub has it (once)
 fresh; checks "$GREEN_JSON"
 w=$(wt "$h" feat/noted); commit "$w" n; nsha=$(git -C "$w" rev-parse HEAD)
 printf '[{"id":"acme-1","title":"Noted","status":"in_progress","notes":"Branch: feat/noted (worktree at %s)"}]\n' "$w" > "$h/.beads/fake.json"
-FAKE_BD_LOG="$T/bd.log" "$S" --yes="$nsha" "$w" >/dev/null 2>&1
+rm -f "$T/bd.log"; FAKE_BD_LOG="$T/bd.log" "$S" "$w" >/dev/null 2>&1
 assert_contains "bead: the pull request is noted" "$(cat "$T/bd.log")" "update acme-1 --append-notes PR #7 opened: https://github.com/acme/app/pull/7"
-assert_contains "bead: the merge is noted" "$(cat "$T/bd.log")" "update acme-1 --append-notes PR #7 merged into main by squash at ${nsha:0:10}"
+assert_not_contains "bead: no merge noted while it's open" "$(cat "$T/bd.log")" "merged"
+rm -f "$T/bd.log"; fresh
+export FAKE_GH_PRS="[{\"number\":7,\"state\":\"MERGED\",\"headRefOid\":\"$nsha\",\"url\":\"u\",\"mergedBy\":{\"login\":\"app/github-actions\"}}]"
+FAKE_BD_LOG="$T/bd.log" "$S" "$w" >/dev/null 2>&1
+assert_contains "bead: the merge is noted, with who merged it" "$(cat "$T/bd.log")" "update acme-1 --append-notes PR #7 merged into main by app/github-actions"
+printf '[{"id":"acme-1","title":"Noted","status":"in_progress","notes":"Branch: feat/noted (worktree at %s)\\nPR #7 merged into main by app/github-actions."}]\n' "$w" > "$h/.beads/fake.json"
+rm -f "$T/bd.log"; FAKE_BD_LOG="$T/bd.log" "$S" "$w" >/dev/null 2>&1
+assert_not_contains "bead: the merge isn't noted twice" "$(cat "$T/bd.log")" "--append-notes"
+unset FAKE_GH_PRS
 
 # ---- the space's GitHub account, as new-session uses it
 conf "$h" 'gh_account = "acme-bot"'
@@ -156,26 +149,22 @@ fresh; checks "$GREEN_JSON"; FAKE_GH_ACTIVE=someone "$S" "$w" >/dev/null 2>&1
 assert_contains "switches gh to the space's account first" "$(head -3 "$T/gh.log")" "auth switch --user acme-bot"
 conf "$h"
 
-# ---- the space's before_end gate runs before any merge, as end-session would have run it
+# ---- the space's before_end is end-session's: wb-ship merges nothing, so it doesn't run it
 export MARKERS="$T/markers"; mkdir -p "$MARKERS"
-conf "$h" "before_end = 'test -f \"\$MARKERS/\$WB_SHA\" || { echo \"predeploy has not passed\"; exit 1; }; echo \"\$WB_SPACE|\$WB_BRANCH|\$PWD\" > \"\$MARKERS/env\"'"
+conf "$h" "before_end = 'echo ran > \"\$MARKERS/env\"; exit 1'"
 fresh; checks "$GREEN_JSON"
-w=$(wt "$h" feat/gated); commit "$w" gt; gsha=$(git -C "$w" rev-parse HEAD)
-out=$("$S" --yes="$gsha" "$w" 2>&1); rc=$?
-assert_eq "before_end fails: refused" "$rc" "1"
-assert_contains "before_end fails: its output shown" "$out" "predeploy has not passed"
-assert_not_contains "before_end fails: merged nothing, even with a yes" "$(log)" "pr merge"
-touch "$MARKERS/$gsha"; fresh; checks "$GREEN_JSON"
-"$S" --yes="$gsha" "$w" >/dev/null 2>&1; assert_eq "before_end passes: merged" "$?" "0"
-assert_eq "before_end: run with the hook variables, in the project folder" "$(cat "$MARKERS/env")" "acme|feat/gated|$w"
-fresh; checks '[{"name":"tests","bucket":"fail","link":""}]'; rm -f "$MARKERS/env"
-"$S" "$w" >/dev/null 2>&1
-[ -e "$MARKERS/env" ] && bad "red: before_end not run" || ok "red: before_end not run"
+w=$(wt "$h" feat/gated); commit "$w" gt
+"$S" "$w" >/dev/null 2>&1; assert_eq "before_end set: green still exits 0" "$?" "0"
+[ -e "$MARKERS/env" ] && bad "before_end not run by wb-ship" || ok "before_end not run by wb-ship"
 conf "$h"
 
 # ---- nothing to ship says how to end the session
 out=$("$S" "$(wt "$h" feat/nothing)" 2>&1)
 assert_contains "nothing to ship: the end-session line" "$out" "end-session"
+w=$(wt "$h" feat/merged-commit)
+printf '[{"id":"acme-2","title":"M","status":"in_progress","notes":"Branch: feat/merged-commit (worktree at %s)"}]\n' "$w" > "$h/.beads/fake.json"
+rm -f "$T/bd.log"; FAKE_BD_LOG="$T/bd.log" FAKE_GH_PRS='[{"number":8,"state":"MERGED","headRefOid":"x","url":"u","mergedBy":{"login":"owner"}}]' "$S" "$w" >/dev/null 2>&1
+assert_contains "merged by a merge commit (nothing to ship): the merge is noted" "$(cat "$T/bd.log")" "update acme-2 --append-notes PR #8 merged into main by owner"
 
 # ---- a rejected push stops everything
 fresh; w=$(wt "$h" feat/rejected); commit "$w" a; git -C "$w" push -q -u origin feat/rejected

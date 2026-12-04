@@ -1,33 +1,6 @@
-# Where the risk is, for wb-ship (lib/wb_review.py has the format). A pull request that touches
-# none of these paths merges on green once the gate and the AI review pass; one that does waits
-# for the owner, with a brief. main's copy counts, so changing this file is itself guarded.
-# The same areas as the space's protected plan: lost work, leaked private names, a broken install.
-# A path's tests are guarded with it: a weakened test is how a guard quietly stops guarding.
+# wb-ship's gate (lib/wb_review.py has the format): run in the worktree before every push, so a
+# failure publishes nothing. With this file wb-ship also has a fresh Claude session review the pull
+# request and posts the review as a comment. Neither decides a merge: wb-ship never merges, and
+# merging is GitHub's. main's copy counts, so a branch can't drop its own gate.
 
 gate = "scripts/check-leaks.sh"
-
-[[guard]]
-risk = "could lose work"
-check = "a worktree, branch or session is still only removed when it is merged, clean and its bead is closed"
-paths = ["bin/end-session", "bin/new-session", "lib/session.sh", "lib/wb_merged.py",
-         "bin/wb-tidy", "bin/wb-restore", "lib/wb_live.py", "lib/launchd/workbench.restore-save.plist.in",
-         "tests/test_end_session.sh", "tests/test_new_session.sh", "tests/test_session_lib.sh",
-         "tests/test_wb_tidy.sh", "tests/test_wb_restore.sh"]
-
-[[guard]]
-risk = "could leak private data"
-check = "check-leaks still scans files, history, commit messages and the bead db, and nothing private reaches a public page"
-paths = ["scripts/check-leaks.sh", "scripts/check-leaks-beads.py", "bin/wb-spaces", "lib/wb_review.py",
-         "prompts/pr-review.txt", "tests/test_check_leaks*.sh", "tests/test_wb_spaces*.sh"]
-
-[[guard]]
-risk = "could break an install"
-check = "a fresh install.sh run and the launcher's first prompt still work"
-paths = ["install.sh", "shell/workbench.zsh", "lib/launchd/**", "bin/wb-update", "bin/wb-setup",
-         "lib/wb_doctor.py", "tests/test_install.sh", "tests/test_launch.sh", "tests/test_wb_update.sh"]
-
-[[guard]]
-risk = "could change who merges"
-check = "unattended merges still need a green gate, CI and AI review, and the guarded list still covers what it should"
-paths = [".workbench/**", "bin/wb-ship", ".github/**", "CLAUDE.md", "AGENTS.md",
-         "prompts/work-on-bead.txt", "tests/test_wb_ship*.sh", "tests/fake/gh", "tests/fake/claude"]

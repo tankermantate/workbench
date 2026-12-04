@@ -1,17 +1,14 @@
-"""wb-ship's review step: where the risk is (.workbench/review.toml), the AI review, the brief.
+"""wb-ship's review step: the gate before the push, and an AI review posted on the pull request.
 
 A repo opts in with .workbench/review.toml on its default branch:
 
   gate = "scripts/check-leaks.sh"   # run in the worktree before the push; a failure stops it
-  [[guard]]
-  risk = "could lose work"          # what a change here could do
-  check = "nothing is removed unless it is merged and clean"   # what the owner should look at
-  paths = ["bin/end-session", "lib/**"]                         # fnmatch, * crosses folders
 
-The default branch's copy counts, never the branch's: a pull request can't loosen the rules it is
-judged by. Without the file nothing merges unasked; a file that doesn't load fails closed the same way.
+With the file, a fresh read-only claude -p also reviews each pushed commit and its findings go on
+the pull request as a comment. Neither decides a merge: wb-ship never merges, and which pull
+requests wait for a person is the repo's own call on GitHub. The default branch's copy counts,
+never the branch's, so a branch can't drop its own gate; a file that doesn't load stops the push.
 """
-import fnmatch
 import json
 import os
 import pwd
@@ -23,8 +20,6 @@ import time
 import tomllib
 
 CONFIG = ".workbench/review.toml"
-BRIEF_OPEN, BRIEF_CLOSE = "<!-- wb-brief -->", "<!-- /wb-brief -->"
-BRIEF_RE = re.compile(re.escape(BRIEF_OPEN) + r".*?" + re.escape(BRIEF_CLOSE) + r"\n*", re.S)
 HERE = os.path.dirname(os.path.realpath(__file__))
 PROMPT = os.path.join(HERE, "..", "prompts", "pr-review.txt")
 # As wb-groom's judge_env: the basics, what Claude Code authenticates with, the test fake's knobs.
@@ -46,41 +41,24 @@ def _run(cmd, cwd=None, timeout=60):
 # --- the rules ---
 
 def load(top, base):
-    """(rules, why): rules is {"gate": str|None, "guards": [{risk, check, paths}]} from
-    origin/BASE's review.toml, else None with why (None when the repo has no such file)."""
+    """(rules, why): rules is {"gate": str|None, "warnings": [str]} from origin/BASE's
+    review.toml, else None with why (None when the repo has no such file)."""
     rc, text, err = _run(["git", "-C", top, "show", f"origin/{base}:{CONFIG}"])
     if rc:
         return None, None
     try:
         data = tomllib.loads(text)
         gate = data.get("gate")
-        guards = []
-        for g in data.get("guard", []):
-            paths = g["paths"]
-            if not (isinstance(paths, list) and all(isinstance(p, str) for p in paths)):
-                raise ValueError("a guard's paths must be a list of strings")
-            guards.append({"risk": str(g["risk"]), "check": str(g.get("check", "")), "paths": paths})
         if gate is not None and not isinstance(gate, str):
             raise ValueError("gate must be a string")
-    except (tomllib.TOMLDecodeError, KeyError, TypeError, ValueError) as e:
+    except (tomllib.TOMLDecodeError, ValueError) as e:
         return None, f"{CONFIG} on {base} doesn't load ({e})"
-    return {"gate": gate, "guards": guards}, None
-
-
-def changed(top, base):
-    """Every path the branch touches against BASE, both sides of a rename; None when git can't say."""
-    rc, out, _ = _run(["git", "-C", top, "diff", "--no-renames", "--name-only", f"origin/{base}...HEAD"])
-    return None if rc else [l for l in out.splitlines() if l]
-
-
-def touched(rules, files):
-    """[(guard, [its files])] for each guard a changed file falls under."""
-    hits = []
-    for g in rules["guards"]:
-        mine = [f for f in files if any(fnmatch.fnmatchcase(f, p) for p in g["paths"])]
-        if mine:
-            hits.append((g, mine))
-    return hits
+    warnings = []
+    if "guard" in data:
+        # what once decided which pull requests waited for the owner; that's the repo's now
+        warnings.append(f"{CONFIG} on {base} has [[guard]] tables, which are no longer read: "
+                        "wb-ship never merges, so which pull requests wait for a person is the repo's call on GitHub.")
+    return {"gate": gate, "warnings": warnings}, None
 
 
 # --- private names, before anything the reviewer wrote goes on a public pull request ---
@@ -264,21 +242,3 @@ def comment(head, review):
 
 def important(review):
     return [f for f in review.get("findings", []) if f["severity"] == "important"]
-
-
-def brief(hits, found):
-    """The two-to-three-line 'what to check' block for the top of a risky pull request."""
-    lines = [BRIEF_OPEN, "> **Waits for the owner.** What to check:"]
-    for g, files in hits:
-        names = ", ".join(f"`{f}`" for f in files[:4]) + (f" and {len(files) - 4} more" if len(files) > 4 else "")
-        lines.append(f"> - {g['risk']} ({names})" + (f": {g['check']}" if g["check"] else ""))
-    if found:
-        n = len(found)
-        lines.append(f"> - the AI review has {n} important finding{'s' if n != 1 else ''} (in its comment below)")
-    return "\n".join(lines + [BRIEF_CLOSE]) + "\n\n"
-
-
-def with_brief(body, block):
-    """BODY with its old brief taken off and BLOCK (or nothing) put at the top."""
-    rest = BRIEF_RE.sub("", body or "").lstrip("\n")
-    return (block or "") + rest
