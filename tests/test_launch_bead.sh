@@ -79,6 +79,12 @@ for i in 1 2 3 4 5 6; do "$REPO/bin/wb-backlog" summary "$T/par$i" >/dev/null & 
 assert_eq "summary: parallel reads lose no prefix" \
   "$(python3 -c 'import json,sys; print(sum(k.startswith("p") for k in json.load(open(sys.argv[1]))))' "$T/cache/workbench/bead-prefixes.json")" "6"
 
+# WB_PREFIX_CACHE=off: no cache read or written (how every other suite runs)
+"$REPO/bin/wb-backlog" summary "$T/side/beta" >/dev/null
+(cd "$T" && WB_PREFIX_CACHE=off "$REPO/bin/wb-backlog" summary "$T/side/beta" >/dev/null)
+assert_eq "WB_PREFIX_CACHE=off writes no file" "$(ls "$T" | grep -c '^off')" "0"
+assert_eq "WB_PREFIX_CACHE=off: locate still works" "$(WB_PREFIX_CACHE=off loc bee-2)" "2	open	-"
+
 # ---- launch <bead-id>
 L() { (cd "$T/start" && zsh -f -c "source '$REPO/shell/workbench.zsh'; launch $1; print \"AFTER rc=\$? PWD=\$PWD\"" 2>&1 </dev/null); }
 : > "$T/bd.log"

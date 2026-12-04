@@ -32,5 +32,5 @@ mkstore() { local d; for d in "$@"; do mkdir -p "$d/.beads"; : > "$d/.beads/conf
 export WB_PS="$REPO/tests/fake/fake-ps"
 export WB_OSASCRIPT="$REPO/tests/fake/fake-osascript"   # never the real tab bar
 export WB_TIDY="$REPO/tests/fake/wb-tidy"   # the tidy count never reads the real worktrees; test_launch swaps in its own
-export WB_PREFIX_CACHE=/dev/null   # wb-backlog's reads never write the real prefix cache; test_launch_bead uses its own
+export WB_PREFIX_CACHE=off   # wb-backlog's reads never write the real prefix cache; test_launch_bead uses its own
 export WB_UPDATE_CHECK=off   # the launcher's version check never contacts a real remote; test_wb_update turns it on

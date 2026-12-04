@@ -26,7 +26,7 @@
       (wb-spaces' output) whose store has it, its status and its claimed worktree (or -),
       tab-separated. The stores seen with ID's prefix, and any whose prefix was never seen, are
       asked first (every store read remembers its prefix in ~/.cache/workbench/bead-prefixes.json,
-      WB_PREFIX_CACHE), else every space's store at once. Exits 1 when no store, or
+      WB_PREFIX_CACHE; off for none), else every space's store at once. Exits 1 when no store, or
       more than one, has it; 2 for an id with no prefix. Both say why on stderr.
   wb-backlog preview FILE ID [QUERY]
       the preview pane for one bead, from a snapshot, with QUERY's words
@@ -373,6 +373,8 @@ def prefix_cache():
 
 def read_prefixes():
     """{prefix: [store folder, …]}: a list, since two stores (two clones of a repo) can share one."""
+    if prefix_cache() == "off":
+        return {}
     try:
         with open(prefix_cache()) as f:
             d = json.load(f)
@@ -385,7 +387,7 @@ def read_prefixes():
 
 
 def remember_prefix(prefix, store):
-    if store in read_prefixes().get(prefix, []):
+    if prefix_cache() == "off" or store in read_prefixes().get(prefix, []):
         return
     path = prefix_cache()
     try:
