@@ -322,6 +322,11 @@ c="$(WB_WORKTREE="$T/wt" ptu i6 'bd close acme-e3' | pctx)"
 assert_contains "idea: ... in a worktree too" "$c" "bd update acme-ep --append-notes"
 printf '%s' '{"bead":"acme-s1","title":"x","root":"'"$S"'","since":"x","done":false,"named":null}' > "$WB_STATE_DIR/sessions/i7.json"
 assert_contains "idea: ... and when the epic looks finished" "$(ptu i7 'bd close acme-s1' | pctx)" "bd update acme-ep2 --append-notes"
+printf '%s' '{"bead":"acme-g1","title":"x","root":"'"$S"'","since":"x","done":false,"named":null}' > "$WB_STATE_DIR/sessions/i8.json"
+setstatus acme-g1 closed
+c="$(ptu i8 'bd close acme-g1' | pctx)"
+assert_contains "idea: a subtask's close-out writes back to the nearest epic" "$c" "bd update acme-ep4 --append-notes"
+assert_not_contains "... not to its parent task" "$c" "bd update acme-gt --"
 setstatus acme-e3 open
 
 assert_eq "failed tool: silent" "$(ptu p6 'bd update acme-x1y --claim' '' 1)" ""
