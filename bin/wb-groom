@@ -19,7 +19,8 @@
       no `reviewed` file) and whether the store syncs to a shared remote. The judge can write
       only in <run dir>/judge/; wb-groom takes its summary.md, and its decisions.json when it
       finished, from there. Also in the run dir: judge.json and judge.err (the judge's output)
-      and apply.log. WB_CLAUDE names claude.
+      and apply.log. WB_CLAUDE names claude. A run that stops with nothing applied, or whose apply
+      stops partway, posts a macOS notification (osascript, WB_OSASCRIPT; fail-silent) saying why.
 
   wb-groom ops RUN_DIR SPACE_ROOT [--plan PLAN_DIR]
       What RUN_DIR/decisions.json comes to against the live beads in SPACE_ROOT, as TSV:
@@ -39,12 +40,15 @@
       --proposal N applies only proposal N of proposals.json (its before-state is appended
       to before.jsonl, its result to applied.jsonl): icebox, wave, unwave, priority, close,
       undefer, attention, unattention. merge, dep and date are applied by hand in review.
-      A full apply of a run that has a before.jsonl is refused, as is a proposal applied twice.
+      A full apply of a run that has a before.jsonl is refused, as is a proposal applied twice;
+      a proposal whose write failed (its applied.jsonl line has "error") may be applied again,
+      unless that try's read-back failed too (updated_at null): it may have written, so it's refused.
   wb-groom undo RUN_DIR [ID]
       Restores labels, priority, status and notes from before.jsonl (the first record of a
       bead wins) and appends no note; each is recorded in undone.jsonl and skipped on a second
       undo. A bead whose state no longer matches its applied.jsonl line is refused:
-      "ID changed since the run; not undone".
+      "ID changed since the run; not undone". A restore undone.jsonl can't record is reported
+      ("ID: restored, but not recorded in undone.jsonl") and exits 8.
 
   wb-groom status LABEL
       What the launcher offers for the space LABEL, as TSV lines (none when there is nothing):
@@ -192,8 +196,15 @@ def cmd_apply(run_dir, root, plan_dir, number, partial=False):
         p = proposals[number - 1]
         if p["kind"] in wb_groom.BY_HAND:
             return refuse(f"proposal {number} ({p['kind']}) is applied by hand in review")
-        if any(r.get("proposal") == number for r in wb_groom.read_jsonl(os.path.join(run_dir, "applied.jsonl"))):
+        # Only a try that went through counts: one that failed (an "error" row) may be tried again
+        # once the cause is fixed; it reads the bead afresh, and undo chains through its row. A
+        # failed try whose read-back also failed (updated_at null) may have written: refuse it.
+        tries = [r for r in wb_groom.read_jsonl(os.path.join(run_dir, "applied.jsonl")) if r.get("proposal") == number]
+        if any(not r.get("error") for r in tries):
             return refuse(f"proposal {number} already applied")
+        if any(r.get("updated_at") is None for r in tries):
+            return refuse(f"proposal {number} may have been written (its read-back failed); "
+                          "check the bead and apply it by hand in review")
         # the label an op names; wave, unwave and priority carry theirs in `to`
         value = {"icebox": wb_groom.ICEBOX, "attention": wb_groom.ATTENTION,
                  "unattention": wb_groom.ATTENTION}.get(p["kind"], p["to"])
@@ -464,6 +475,24 @@ def backlog_gaps(run_dir, beads, backlog):
     return wb_groom.backlog_gaps(decisions, beads, backlog), wb_groom.read_line(decisions, backlog)
 
 
+NOTIFY = ("on run argv", "display notification (item 1 of argv) with title (item 2 of argv)", "end run")
+
+
+def notify(label, why):
+    """Post a macOS notification that LABEL's grooming failed: an unattended run's failure must
+    not wait for the owner to open the launcher (wb-5gf). The text goes in as arguments, never
+    into the script. Fail-silent: a notice that can't be posted never changes the run's exit or
+    its summary, which still say what happened."""
+    argv = [os.environ.get("WB_OSASCRIPT", "osascript")]
+    for line in NOTIFY:
+        argv += ["-e", line]
+    try:
+        subprocess.run(argv + [why[:240], f"workbench: grooming failed in {label}"],
+                       stdin=subprocess.DEVNULL, capture_output=True, timeout=10)
+    except (OSError, subprocess.TimeoutExpired):
+        pass
+
+
 def groom_in(space, base, run_dir):
     label, root = space["label"], space["root"]
     judge_dir = os.path.join(run_dir, "judge")
@@ -475,8 +504,10 @@ def groom_in(space, base, run_dir):
     lead = [f"strategy session needed (plan {state}): nothing was applied unattended; every change "
             "waits for review"] if state in ("missing", "stale") else []
 
-    def stop(code, why, err=None):
+    def stop(code, why, err=None, notice=None):
         print(f"wb-groom: {label}: {err or why}", file=sys.stderr)
+        if code != 0:
+            notify(label, notice or why)
         try:
             finish_summary(run_dir, base, root, [why] + lead, [])
         except OSError as e:
@@ -533,13 +564,14 @@ def groom_in(space, base, run_dir):
     if timed_out:
         return stop(EXIT_JUDGE, f"the judge timed out after {timeout:g} s; nothing applied; see judge.json and judge.err in the run dir")
     if rc != 0:
-        said = judge_error(run_dir)
+        said, notice = judge_error(run_dir), None
         if said and login_expired(run_dir):
             # the fix is outside wb-groom: only a fresh login on that account lets the next run in
+            notice = f"Claude login expired: log in again on the space's Claude account, then wb-groom run {label}"
             lead = [f"the judge's Claude login has expired: log in again on the space's Claude account "
                     f"(CLAUDE_CONFIG_DIR={space['claude_config'] or 'the default'}), then wb-groom run {label}"] + lead
         return stop(EXIT_JUDGE, f"the judge failed (exit {rc}){': ' + said if said else ''}; nothing applied; "
-                    "see judge.json and judge.err in the run dir")
+                    "see judge.json and judge.err in the run dir", notice=notice)
     try:
         lift(judge_dir, run_dir, "decisions.json")  # only from a judge that finished
     except OSError as e:
@@ -565,6 +597,7 @@ def groom_in(space, base, run_dir):
     sys.stderr.write(err.getvalue())
     if code != 0:
         lead = [f"apply stopped (exit {code}); see apply.log"] + lead
+        notify(label, lead[0])
     try:
         finish_summary(run_dir, base, root, lead, ([read] if read else []) + said)
     except OSError as e:

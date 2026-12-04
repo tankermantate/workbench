@@ -172,7 +172,9 @@ written, the run applies nothing. After its writes `apply` reads each bead back 
 `applied.jsonl` (with that `updated_at`). `wb-groom undo <run> [<bead>]` restores labels, priority,
 status and notes exactly from `before.jsonl` (it appends no note) and records each bead in
 `undone.jsonl`; it refuses, naming the bead, when the bead no longer matches its `applied.jsonl`
-line, i.e. someone changed it since the run.
+line, i.e. someone changed it since the run. When the restore goes through but `undone.jsonl`
+can't be written, it says the bead was restored but not recorded and exits 8; a second undo then
+refuses that bead as changed, rather than write it again.
 
 ### Shared stores
 
@@ -235,8 +237,18 @@ named there loses its wave (one named nowhere is not judged and keeps it).
   screen 1 says `grooming failed Sat, see summary` in place of `groomed Sat · review`, or
   `grooming failed Sat: Claude login expired, log in again` when `judge.json` reports an expired
   login (the fix is a fresh login on the space's Claude account). A later run supersedes it.
+- A run that fails doesn't wait for the launcher to be opened (wb-5gf): when it stops with nothing
+  applied, or apply stops partway, `wb-groom run` posts a macOS notification titled
+  `workbench: grooming failed in <space>` with the summary's first line, or, for an expired login,
+  `Claude login expired: log in again on the space's Claude account, then wb-groom run <space>`.
+  It goes through `osascript` (`WB_OSASCRIPT`), the text passed as arguments, and is fail-silent:
+  a notification that can't be posted never changes the run's exit or its summary. A run that
+  applied posts nothing.
 - A partial run (above) is still to review, flagged: screen 1 says `groomed Sat · partial · review`
   and its row `✦ review Saturday's grooming (partial: not the whole backlog)`.
+- Earlier runs still to review are counted after it: `groomed Sat · review · 4 earlier unreviewed`,
+  and `✦ review Saturday's grooming (4 earlier unreviewed)` (after `partial: …`, with `; `, when
+  both). Not "waiting": the same line carries the open tabs' `N waiting on you`.
 - The work screen gets a row at the top: `✦ review Saturday's grooming` (and `✦ strategy session`
   when due). Choosing it starts Claude in the space with `prompts/review.txt` and the run directory.
   When `wb-groom strategy` can't make the plan directory, the launcher shows its reason, waits for
@@ -246,7 +258,10 @@ named there loses its wave (one named nowhere is not judged and keeps it).
 - Claude walks the summary in this order: what's due soon (calendar), the new sprint, proposals on
   protected beads, other proposals, release?, candidates, questions. The user accepts, reverses or
   edits each; Claude applies through `wb-groom` (`undo`, `apply --proposal <n>`) so every change
-  still goes through the policy and the run record. Candidates the user accepts become beads.
+  still goes through the policy and the run record. A proposal whose write failed can be applied
+  again once the cause is fixed; one that went through is refused a second time, and so is one
+  whose read-back failed too, since it may have written. Candidates the
+  user accepts become beads.
 - The launcher asks `wb-groom status <space>` for all of this (a few seconds at most; a failure or a
   slow answer adds nothing to the screens). `review` names the newest run without a `reviewed` file
   that did not fail and, when more are waiting, how many; `failed` names the newest run when it failed

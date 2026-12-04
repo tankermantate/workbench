@@ -658,10 +658,16 @@ def _undo_one(run_dir, root, bd, was, ran, timeout):
         after = snapshot(bd_show(root, bd, id))
     except BdReadError:
         after = None
-    append_jsonl(os.path.join(run_dir, "undone.jsonl"),
-                 [{"id": id, "through": len(ran), "undone_at": datetime.datetime.now().isoformat(timespec="seconds"),
-                   "updated_at": after and after["updated_at"]}])
     off = [k for k in STATE_KEYS if k != "updated_at" and (after is None or after[k] != was[k])]
+    try:
+        append_jsonl(os.path.join(run_dir, "undone.jsonl"),
+                     [{"id": id, "through": len(ran), "undone_at": datetime.datetime.now().isoformat(timespec="seconds"),
+                       "updated_at": after and after["updated_at"]}])
+    except OSError as e:
+        # The bead is back but the record can't say so; a second undo then finds it moved off
+        # its applied row and refuses it, which is the safe way for that to go wrong.
+        differ = f"; {', '.join(off)} differ from before, fix by hand" if off else ""
+        return False, f"{id}: restored, but not recorded in undone.jsonl ({e}){differ}"
     if off:
         # bd could not put it back exactly: never say "restored" for that.
         return False, f"{id}: restored, but {', '.join(off)} differ from before; fix by hand"
