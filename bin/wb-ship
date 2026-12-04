@@ -94,7 +94,7 @@ def default_branch(main):
 
 
 def space_for(top, main):
-    """The worktree space on this repo as a dict (key, root, gh), picked as end-session
+    """The worktree space on this repo as a dict (key, root, gh, before_end), picked as end-session
     picks it: the one whose key names the folder, else the first. None without one."""
     found = []
     for r in wb_space.rows():

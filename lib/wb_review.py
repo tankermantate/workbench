@@ -193,13 +193,20 @@ class Reviewer:
 
 
 def parse(text):
-    """The reviewer's answer: the JSON object the prompt asks for, alone or in a ```json fence."""
+    """The reviewer's answer: the JSON object the prompt asks for, alone, in a ```json fence, or
+    ending the answer after a line of prose (it often says what it's doing first)."""
     m = re.search(r"```(?:json)?\s*(\{.*\})\s*```", text, re.S)
     raw = m.group(1) if m else text.strip()
     try:
         data = json.loads(raw)
     except ValueError:
-        return {"error": "its answer wasn't the JSON asked for"}
+        start = raw.find('{"summary"')
+        try:
+            data = json.loads(raw[start:]) if start > 0 else None
+        except ValueError:
+            data = None
+        if data is None:
+            return {"error": "its answer wasn't the JSON asked for"}
     findings = data.get("findings") if isinstance(data, dict) else None
     if not isinstance(findings, list) or not isinstance(data.get("summary", ""), str):
         return {"error": "its answer wasn't the JSON asked for"}

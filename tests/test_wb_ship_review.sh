@@ -86,6 +86,10 @@ fresh; out=$(FAKE_CLAUDE_RC=1 "$S" "$w" 2>&1); rc=$?
 assert_eq "the review failed: exits 0" "$rc" "0"
 assert_contains "... and says the review didn't finish" "$out" "didn't finish"
 assert_not_contains "... no comment" "$(bodies)" "== comment"
+fresh; out=$(FAKE_CLAUDE_REVIEW=$(answer 'I read the diff; writing up the review now.
+
+{"summary": "Fine after a preamble.", "findings": []}') "$S" "$w" 2>&1)
+assert_contains "a line of prose before the JSON: still read and posted" "$(bodies)" "Fine after a preamble."
 fresh; out=$(FAKE_CLAUDE_REVIEW=$(answer 'I looked, it seems fine') "$S" "$w" 2>&1)
 assert_contains "an answer that isn't the JSON asked for: said" "$out" "JSON"
 fresh; out=$(FAKE_CLAUDE_REVIEW=$(answer '{"summary": "Matches what Acme does.", "findings": []}') "$S" "$w" 2>&1)
