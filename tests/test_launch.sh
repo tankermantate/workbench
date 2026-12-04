@@ -465,7 +465,8 @@ echo '{"total": 3, "spaces": {"Acme": 2}}'
 EOF
 chmod +x "$T/ui3/bin/wb-tabs"
 rm -rf "$T/start3"; mkdir -p "$T/start3"; "$REPO/bin/wb-spaces" > "$T/start3/spaces.tsv"
-"$T/ui3/bin/wb-ui" fill-counts "$T/start3"; S1=$("$T/ui3/bin/wb-ui" render-spaces "$T/start3")
+# a read that must land gets room: under a full run the 3s default can lapse (wb-38q)
+WB_STATUS_TIMEOUT=60 "$T/ui3/bin/wb-ui" fill-counts "$T/start3"; S1=$("$T/ui3/bin/wb-ui" render-spaces "$T/start3")
 assert_contains "waiting count: yellow, first on its space's row" "$(grep Acme <<<"$S1")" $'\t\e[33m2 waiting on you\e[0m · '
 assert_not_contains "waiting count: not on another space's row" "$(grep -v 'Acme\|more…' <<<"$S1")" "waiting on you"
 assert_contains "waiting count: the total on the more row" "$(grep 'more…' <<<"$S1")" $'\e[33m3 waiting on you\e[0m'
@@ -474,7 +475,7 @@ rm -rf "$T/start3/counts" "$T/start3/waiting.json"
 "$T/ui3/bin/wb-ui" render-spaces "$T/start3" > "$T/screen3"; RC=$?
 assert_eq "waiting count: not read yet, the screen still draws" "$RC" 0
 assert_not_contains "waiting count: not read yet, none shown" "$(cat "$T/screen3")" "waiting on you"
-"$T/ui3/bin/wb-ui" fill-counts "$T/start3"   # a good read first: a failed one must not leave it showing
+WB_STATUS_TIMEOUT=60 "$T/ui3/bin/wb-ui" fill-counts "$T/start3"   # a good read first: a failed one must not leave it showing
 FAKE_TABS_RC=1 "$T/ui3/bin/wb-ui" fill-counts "$T/start3"
 assert_not_contains "waiting count: a failing wb-tabs adds nothing" "$("$T/ui3/bin/wb-ui" render-spaces "$T/start3")" "waiting on you"
 assert_contains "waiting count: a failing wb-tabs leaves the other counts" "$("$T/ui3/bin/wb-ui" render-spaces "$T/start3")" "NOW"

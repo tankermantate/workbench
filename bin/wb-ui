@@ -43,7 +43,9 @@ GROOM = os.path.join(os.path.dirname(ME), "wb-groom")
 TABS = os.path.join(os.path.dirname(ME), "wb-tabs")
 TIDY = os.environ.get("WB_TIDY") or os.path.join(os.path.dirname(ME), "wb-tidy")
 TIDY_TIMEOUT = 10  # wb-tidy reads ps, every worktree space's beads and maybe gh: seconds, not 3
-STATUS_TIMEOUT = 3  # seconds; the screens never wait longer than this for grooming's news or the waiting count
+# seconds; the screens never wait longer than this for grooming's news or the waiting count
+# (WB_STATUS_TIMEOUT: tests give a read that must land room for a loaded machine)
+STATUS_TIMEOUT = float(os.environ.get("WB_STATUS_TIMEOUT") or 3)
 DAYS = {"Mon": "Monday", "Tue": "Tuesday", "Wed": "Wednesday", "Thu": "Thursday", "Fri": "Friday",
         "Sat": "Saturday", "Sun": "Sunday"}
 sys.path.insert(0, os.path.join(os.path.dirname(ME), "..", "lib"))
