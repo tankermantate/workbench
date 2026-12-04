@@ -287,6 +287,7 @@ _wb_start_claimed() {
   [[ $wt == - ]] && wt="(no worktree recorded)"
   print -u2 "workbench: $id is a stale claim: it is in progress, but its worktree $wt is gone."
   print -u2 "           Release it with: bd update $id --status open"
+  [[ -n ${_wb_no_screen-} ]] && return 1   # launch <bead-id>: no screen to go back to
   print -nu2 "Press Enter to go back "   # fzf's redraw would hide the message otherwise
   read -r ans
   return 1
@@ -448,15 +449,35 @@ _wb_main() {
   done
 }
 
-# The start screen. Type `launch` any time. Never exits the shell: q, Esc,
-# Ctrl-C and errors all end at a normal prompt.
+# launch <bead-id>: straight into a session on a bead you already know, with no screens and
+# none of screen 1's counting. $1 the full bead id. Every refusal ends at a normal prompt.
+_wb_main_bead() {
+  local tmp=$1 id=$2 found i st wt _wb_no_screen=1   # the helpers read it: no screen to return to
+  local -a rows s f
+  "$WORKBENCH_HOME/bin/wb-spaces" > $tmp/spaces.tsv || return 0   # it said why on stderr
+  rows=("${(@f)$(<$tmp/spaces.tsv)}")
+  found=$("$WORKBENCH_HOME/bin/wb-backlog" locate $tmp/spaces.tsv $id) || return 0   # it said why
+  f=("${(@ps:\t:)found}")
+  i=$f[1] st=$f[2] wt=$f[3]
+  [[ $i == <1-> ]] && (( i <= $#rows )) || { print -u2 "workbench: couldn't place $id in a space"; return 0 }
+  s=("${(@ps:\t:)rows[i]}")
+  case $st in
+    closed)      print -u2 "workbench: $id is closed; nothing to start. Reopen it with: bd reopen $id" ;;
+    in_progress) _wb_start_claimed $id $wt ;;   # resume its worktree, never a second one
+    *)           _wb_start_bead $id ;;
+  esac
+  return 0
+}
+
+# The start screen. Type `launch` any time, or `launch <bead-id>` to skip the screens. Never
+# exits the shell: q, Esc, Ctrl-C and errors all end at a normal prompt.
 launch() {
   emulate -L zsh
   setopt local_traps
   local tmp
   tmp=$(mktemp -d "${TMPDIR:-/tmp}/workbench.XXXXXX") || return 0
   {
-    _wb_main $tmp
+    if [[ -n ${1-} ]]; then _wb_main_bead $tmp $1; else _wb_main $tmp; fi
   } always {
     if (( TRY_BLOCK_ERROR )); then
       print -u2 "workbench: the launcher hit an error; you're at a normal shell."

@@ -115,7 +115,8 @@ changes or isn't on a branch. `wb-update --version` prints the installed version
 - **New window or tab:** the launcher opens by itself. Pick a space, then a bead or
   `✦ something new`.
 - **esc:** a plain shell, in the folder the tab opened in (q in the numbered menu).
-- **`launch`:** brings the launcher back from any shell.
+- **`launch`:** brings the launcher back from any shell. **`launch <bead-id>`** (the full id, like
+  `acme-a2`) skips the screens and starts the session on that bead, or resumes it where it's claimed.
 - **`✦ more…`** (the last row of the first screen) holds the commands about workbench as a whole:
   `+ new space`, `✦ open tabs`, `✦ tidy worktrees` (`wb-tidy`), `✦ health check` (`wb-doctor`)
   and `✦ update` (`wb-update`). esc or `← back` returns to your spaces.
