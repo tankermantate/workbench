@@ -4,6 +4,11 @@ What changed for you in each workbench release. Update with `wb-update`.
 
 ## Unreleased
 
+- Claude Desktop can start a project: ask a chat to make one and it becomes a space (an idea or a
+  tool, as `+ new space` makes them) on the account Desktop is signed in as, in `~/dev` or that
+  account's area. The chat names it; workbench picks the folder, and refuses when it can't tell
+  which Claude config the account is. Then the chat can file the project's epic straight away.
+
 - `wb-ship` never merges. It pushes, opens the pull request, waits for CI and reports: the checks,
   and the pull request's labels (a repo's own risk tiers, say), review decision and auto-merge as
   GitHub has them. Merging is GitHub's and the repo's: its required checks, its own auto-merge

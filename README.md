@@ -319,7 +319,12 @@ Desktop sees only the spaces of the account it's signed in as: a space belongs t
 `claude_config` is logged in to (`~/.claude.json` without one). Sign Desktop in to another account
 and it sees that account's spaces instead. Claude can file, refine and link beads there; it can't
 close, claim or defer them, can't change grooming's labels (`wave:1`, `wave:2`, `icebox`,
-`attention`), and can't lower a protected bead's priority. Spec:
+`attention`), and can't lower a protected bead's priority.
+
+Claude can also start a new project there, as `+ new space` does in the launcher: tell it the
+name and whether it's an idea or a tool. It goes in `~/dev` (or your area, for an idea) on the
+account Desktop is signed in as, never at a path the chat picks; when workbench can't tell which
+`claude_config` that account is, it refuses and points you to the terminal. Spec:
 `docs/specs/2026-11-17-plan-in-claude-design.md`.
 
 ## The roadmap page, on the web and the phone

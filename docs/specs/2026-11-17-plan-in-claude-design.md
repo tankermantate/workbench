@@ -41,6 +41,10 @@ and keeps the spaces whose `claude_config` account matches and that have a bead 
 `false`, and a `.beads` folder). If Desktop's account can't be read, or no space matches, every tool
 refuses and says how to fix it. A space is named by its label, never by a path.
 
+`create_space` is the one exception: it needs Desktop's account but not a visible space, since a
+persona must be able to make its first one (checked 2026-12-04: the signed-in persona's only space
+had no bead store yet, so every other tool refused).
+
 ### Tools
 
 | Tool | Does |
@@ -51,6 +55,7 @@ refuses and says how to fix it. A space is named by its label, never by a path.
 | `create_bead` | title, description, acceptance, design, type, priority, labels, parent |
 | `update_bead` | the same fields, plus appended notes |
 | `add_dependency` | one bead waits on another in the same space |
+| `create_space` | a new project (`kind` idea or tool, `name`, `area` for an idea), made by `wb-new-space --json` (wb-kvx.24.2) |
 
 ### The rules it keeps
 
@@ -65,11 +70,39 @@ refuses and says how to fix it. A space is named by its label, never by a path.
 - Every id (the bead, a parent, a dependency) must be this space's own bead, checked by `bd show` in
   the space's root, with the returned id matching exactly.
 
+### Making a space from a chat (wb-kvx.24.2)
+
+The first tool that makes folders and edits `spaces.toml`, so it has rules of its own. It runs
+`wb-new-space --json` (the launcher's `+ new space` core, spec `2026-11-21-new-space-design.md`),
+so every name check and the fail-closed config write are the terminal's own.
+
+- **Where folders go.** The chat gives a name, never a path: the folder is `~/dev/<name>`, or
+  `<area>/<name>` for an idea in an area. The name rules are `wb-new-space`'s (no `/`, no leading
+  `.`, no taken label, no existing folder). Any argument besides `kind`, `name` and `area` is
+  refused.
+- **Which persona.** The new space is on Desktop's account, so the chat that made it can see it.
+  Its `claude_config` is the one config `spaces.toml` already names (or the default
+  `~/.claude.json`) signed in as that account; workbench never goes looking for config folders
+  elsewhere. An idea can only go in an area whose `claude_config` is on that account (a folder takes
+  its area's account); with one such area it goes there, as in the launcher.
+- **Refuse when unsure.** Desktop's account unknown; no config on that account (the space would
+  land on another persona, invisible to the chat); two or more configs on it (which one?); an area
+  of another account; several areas and none named; a name or kind `wb-new-space` refuses. Each
+  says how to go on, usually `wb-new-space` in the terminal, which asks.
+- **Read back.** After making it, the space must be among the persona's visible spaces, or the call
+  fails, naming the folder. A failed run's leftovers are reported, never removed: removing files is
+  the user's call, in the terminal.
+- The tool's description tells Claude to agree the name and kind with the user first, and its
+  result says what's next: the project's epic, filed with `create_bead`, then building from the
+  launcher.
+
 ## Not in this version
 
 - The other Claude surfaces (claude.ai on the web, mobile). They can't reach a local stdio server,
   and putting tasks on a hosted server breaks "your data stays with you". A published roadmap
   artifact (wb-kvx.2) is the planned next step.
 - A view across personas.
+- Taking over an existing folder from a chat (stays `wb-setup`'s job), or publishing a space to
+  GitHub (wb-kvx.24.4).
 - Choosing the persona by hand. It always follows Desktop's sign-in, so a space whose
   `claude_config` was never logged in is invisible until it is.

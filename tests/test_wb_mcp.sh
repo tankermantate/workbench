@@ -6,10 +6,12 @@ MCP="$REPO/bin/wb-mcp"; FX="$REPO/tests/fixtures/groom"
 ME=11111111-aaaa-4aaa-8aaa-000000000001     # made-up accounts: the persona Desktop is signed in as
 WORK=22222222-bbbb-4bbb-8bbb-000000000002   # and another one, on a space's own claude_config
 
-mkdir -p "$T/home" "$T/work-cfg" "$T/desktop" "$T/plans"
+FRESH=33333333-dddd-4ddd-8ddd-000000000003  # an account whose only space has no bead store yet
+mkdir -p "$T/home" "$T/work-cfg" "$T/fresh-cfg" "$T/desktop" "$T/plans"
 export HOME="$T/home"
 printf '{"oauthAccount":{"accountUuid":"%s"}}' "$ME" > "$HOME/.claude.json"
 printf '{"oauthAccount":{"accountUuid":"%s"}}' "$WORK" > "$T/work-cfg/.claude.json"
+printf '{"oauthAccount":{"accountUuid":"%s"}}' "$FRESH" > "$T/fresh-cfg/.claude.json"
 desktop_as() { printf '{"locale":"en","lastKnownAccountUuid":"%s"}' "$1" > "$T/desktop/config.json"; }
 desktop_as "$ME"
 cp -R "$FX/plan" "$T/plans/acme"
@@ -42,6 +44,7 @@ claude_config = "$T/work-cfg"
 [[space]]
 name = "nostore"
 root = "$T/nostore"
+claude_config = "$T/fresh-cfg"
 EOF
 export WORKBENCH_CONFIG="$T/spaces.toml" WB_PLANS_DIR="$T/plans" WB_DESKTOP_DIR="$T/desktop" WB_TODAY=2026-10-23
 export FAKE_BD_STATEFUL=1 FAKE_BD_LOG="$T/bd.log"
@@ -73,7 +76,7 @@ assert_eq "ping" "$(serve '{"jsonrpc":"2.0","id":3,"method":"ping"}')" '{"jsonrp
 assert_contains "an unknown method is -32601" "$(serve '{"jsonrpc":"2.0","id":4,"method":"resources/list"}')" '"code": -32601'
 assert_contains "a line that is not JSON is -32700" "$(serve 'not json')" '"code": -32700'
 tools="$(serve '{"jsonrpc":"2.0","id":5,"method":"tools/list"}' | python3 -c 'import json,sys; print(" ".join(sorted(t["name"] for t in json.load(sys.stdin)["result"]["tools"])))')"
-assert_eq "the tools" "$tools" "add_dependency create_bead list_beads list_spaces show_bead update_bead"
+assert_eq "the tools" "$tools" "add_dependency create_bead create_space list_beads list_spaces show_bead update_bead"
 
 # --- persona ---
 out="$(call list_spaces)"
@@ -145,6 +148,93 @@ assert_eq "... nothing written" "$(field acme acme-1 dependencies)" ""
 assert_contains "add_dependency within the store" "$(call add_dependency '{"space":"acme","id":"acme-1","depends_on":"acme-3"}')" "OK"
 assert_eq "... written" "$(field acme acme-1 dependencies)" "[{'issue_id': 'acme-1', 'depends_on_id': 'acme-3', 'type': 'blocks'}]"
 assert_not_contains "nothing closes, claims or defers" "$(grep -E '^(close|undefer)|--status|-s |--claim|--defer' "$T/bd.log")" "acme"
+
+# --- create_space (wb-kvx.24.2): a new project as a space, made by wb-new-space ---
+# bd: init makes a store and commits, as the real one does; everything else goes to the fake
+cat > "$T/bd-init" <<EOF
+#!/bin/sh
+if [ "\$1" = init ]; then
+  mkdir -p .beads && : > .beads/config.yaml && printf '[]' > .beads/fake.json
+  printf '<!-- BEGIN BEADS -->\nbd block\n<!-- END BEADS -->\n' > CLAUDE.md
+  git add -A && git commit -qm "bd init"; exit
+fi
+exec "$REPO/tests/fake/bd" "\$@"
+EOF
+chmod +x "$T/bd-init"
+export WB_BD="$T/bd-init" WB_NEW_SPACE_PARENT="$T/dev"
+export GIT_AUTHOR_NAME=t GIT_AUTHOR_EMAIL=t@example.com GIT_COMMITTER_NAME=t GIT_COMMITTER_EMAIL=t@example.com
+mkdir -p "$T/dev" "$T/notes" "$T/worknotes"
+cat >> "$T/spaces.toml" <<EOF
+[[space]]
+name = "Notes"
+glob = "$T/notes/*"
+[[space]]
+name = "Work notes"
+glob = "$T/worknotes/*"
+claude_config = "$T/work-cfg"
+EOF
+cp "$T/spaces.toml" "$T/spaces.before"
+unchanged() { cmp -s "$T/spaces.toml" "$T/spaces.before" && ok "$1" || bad "$1: spaces.toml changed"; }
+toml() { python3 -c "import tomllib; print([s for s in tomllib.load(open('$T/spaces.toml','rb'))['space'] if s['name']=='$1'])"; }
+
+desktop_as "$FRESH"
+assert_contains "an account whose spaces have no store yet sees none" "$(call list_spaces)" "ERR"
+out="$(call create_space '{"kind":"tool","name":"Gadget"}')"
+assert_contains "create_space: it can still make its first space" "$out" "OK"
+assert_contains "... saying where" "$out" "$T/dev/Gadget"
+if [ -d "$T/dev/Gadget/.git" ] && [ -d "$T/dev/Gadget/.beads" ]; then ok "... a folder with git and a backlog"; else bad "no folder, git or backlog"; fi
+assert_contains "... on this account's claude_config" "$(toml Gadget)" "'claude_config': '$T/fresh-cfg'"
+assert_contains "... a tool has a branch per task" "$(toml Gadget)" "'worktrees': True"
+assert_contains "... and the chat sees it at once" "$(call list_spaces)" '"Gadget"'
+cp "$T/spaces.toml" "$T/spaces.before"
+
+desktop_as "$ME"
+out="$(call create_space '{"kind":"idea","name":"Musings","area":"Notes"}')"
+assert_contains "create_space: an idea in this account's area" "$out" "OK"
+if [ -d "$T/notes/Musings/.beads" ]; then ok "... in the area's folder"; else bad "not in the area"; fi
+unchanged "... which writes nothing to spaces.toml"
+out="$(call create_space '{"kind":"idea","name":"Sketch"}')"
+assert_contains "create_space: an idea goes in the account's one area without asking" "$out" "$T/notes/Sketch"
+out="$(call create_space '{"kind":"idea","name":"Theirs","area":"Work notes"}')"
+assert_contains "create_space: another account's area is refused" "$out" "ERR"
+assert_contains "... naming this account's" "$out" "Notes"
+if [ -e "$T/worknotes/Theirs" ]; then bad "made a folder in another account's area"; else ok "... and nothing made there"; fi
+out="$(call create_space '{"kind":"tool","name":"Plain"}')"
+assert_contains "create_space: on the default account" "$out" "OK"
+assert_contains "... in spaces.toml" "$(toml Plain)" "'name': 'Plain'"
+assert_not_contains "... with no claude_config" "$(toml Plain)" "claude_config"
+cp "$T/spaces.toml" "$T/spaces.before"
+
+assert_contains "a name with a / is refused" "$(call create_space '{"kind":"tool","name":"../escape"}')" "ERR"
+assert_contains "a name starting with . is refused" "$(call create_space '{"kind":"tool","name":".hidden"}')" "ERR"
+assert_contains "a name a space has is refused" "$(call create_space '{"kind":"tool","name":"acme"}')" "ERR"
+assert_contains "a kind it doesn't know is refused" "$(call create_space '{"kind":"app","name":"Thing"}')" "ERR"
+assert_contains "a path is not an argument" "$(call create_space '{"kind":"tool","name":"Thing","root":"'$T'/x"}')" "ERR"
+if [ -e "$T/dev/Thing" ] || [ -e "$T/x" ]; then bad "a refused call made a folder"; else ok "... none of them made a folder"; fi
+unchanged "... nor touched spaces.toml"
+
+desktop_as 99999999-cccc-4ccc-8ccc-000000000009
+out="$(call create_space '{"kind":"tool","name":"Orphan"}')"
+assert_contains "no claude_config is on Desktop's account: refused" "$out" "ERR"
+assert_contains "... saying how to fix it" "$out" "claude_config"
+mkdir -p "$T/twin-cfg" "$T/twin"; printf '{"oauthAccount":{"accountUuid":"%s"}}' "$WORK" > "$T/twin-cfg/.claude.json"
+cat >> "$T/spaces.toml" <<EOF
+[[space]]
+name = "twin"
+root = "$T/twin"
+claude_config = "$T/twin-cfg"
+EOF
+cp "$T/spaces.toml" "$T/spaces.before"
+desktop_as "$WORK"
+out="$(call create_space '{"kind":"tool","name":"Which"}')"
+assert_contains "two claude_configs on Desktop's account: refused, it can't tell which" "$out" "ERR"
+assert_contains "... saying to use the terminal" "$out" "wb-new-space"
+rm "$T/desktop/config.json"
+assert_contains "Desktop's account unknown: refused" "$(call create_space '{"kind":"tool","name":"Which"}')" "ERR"
+if [ -e "$T/dev/Orphan" ] || [ -e "$T/dev/Which" ]; then bad "a refused call made a folder"; else ok "... no folders made"; fi
+unchanged "... nor spaces.toml touched"
+desktop_as "$ME"
+unset WB_BD
 
 # --- connect / check / disconnect ---
 CFG="$T/desktop/claude_desktop_config.json"
