@@ -296,8 +296,7 @@ def t_create_space(args, acct, _spaces):
         # removing files is the user's call in the terminal, not a command to hand a chat
         left = (f" It left {tilde(res['root'])} ({', '.join(res['done'])}): the user can finish or remove it "
                 f"in the terminal." if res.get("done") else "")
-        why = str(res.get("error")).replace(os.path.expanduser("~") + os.sep, "~" + os.sep)
-        raise Refused(f"The space wasn't made: {why}.{left}")
+        raise Refused(f"The space wasn't made: {res.get('error')}.{left}")
     root = res["root"]
     _, mine = persona_spaces()  # fail closed: the chat that made it must be able to see it
     seen = next((s for s in mine if os.path.realpath(s["root"]) == os.path.realpath(root)), None)
@@ -473,8 +472,13 @@ def call_tool(name, args):
         extra = sorted(set(args) - set(TOOLS[name][2]["properties"]))
         if extra:
             raise Refused(f"create_space doesn't take {', '.join(extra)}.")
-        # needs only the account: a persona must be able to make its first space
-        return t_create_space(args, persona(), None)
+        # needs only the account: a persona must be able to make its first space. Every reply, a
+        # raw error included, shows the home folder as ~ (the spec's promise; it is the login name)
+        home = os.path.expanduser("~")
+        try:
+            return t_create_space(args, persona(), None).replace(home, "~")
+        except Refused as e:
+            raise Refused(str(e).replace(home, "~"))
     acct, spaces = persona_spaces()  # read on every call: Desktop may have switched account
     return TOOLS[name][0](args, acct, spaces)
 

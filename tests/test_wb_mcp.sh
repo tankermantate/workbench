@@ -213,6 +213,11 @@ assert_contains "a kind it doesn't know is refused" "$(call create_space '{"kind
 out="$(FAKE_INIT_RC=3 call create_space '{"kind":"tool","name":"Broken"}')"
 assert_contains "a failed run is refused" "$out" "ERR"
 assert_contains "... naming what it left" "$out" "Broken"
+desktop_as "$FRESH"   # its account is an explicit claude_config, so it holds with HOME moved
+out="$(HOME="$T" FAKE_INIT_RC=3 call create_space '{"kind":"tool","name":"Homed"}')"
+assert_not_contains "... with the home folder as ~, never its path" "$out" "$T/"
+assert_contains "... which is shown as ~" "$out" "~/dev/Homed"
+rm -rf "$T/dev/Homed"; desktop_as "$ME"
 assert_not_contains "... never offering a removal command to the chat" "$out" "rm -rf"
 unchanged "... and spaces.toml is as it was"
 assert_contains "a path is not an argument" "$(call create_space '{"kind":"tool","name":"Thing","root":"'$T'/x"}')" "ERR"
