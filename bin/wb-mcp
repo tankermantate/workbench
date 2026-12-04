@@ -246,6 +246,12 @@ def persona_areas(acct):
     return [a for a in found if config_account(a.get("claude_config") or None) == acct]
 
 
+def tilde(p):
+    """A path for the chat: the home folder as ~, so the user's login name stays on the Mac."""
+    h = os.path.expanduser("~")
+    return "~" + p[len(h):] if p == h or p.startswith(h + os.sep) else p
+
+
 def t_create_space(args, acct, _spaces):
     kind = args.get("kind")
     if kind not in KINDS:
@@ -274,6 +280,9 @@ def t_create_space(args, acct, _spaces):
         argv += ["--account", cfg]
     try:
         p = subprocess.run(argv, capture_output=True, text=True, timeout=NEW_SPACE_TIMEOUT)
+    except subprocess.TimeoutExpired:
+        raise Refused(f"wb-new-space ran out of time. It may have left a folder called {name} (in ~/dev, or "
+                      f"its area): the user can check it and finish or remove it in the terminal.")
     except (OSError, subprocess.SubprocessError) as e:
         raise Refused(f"wb-new-space failed: {e}")
     try:
@@ -283,18 +292,21 @@ def t_create_space(args, acct, _spaces):
     if not isinstance(res, dict):
         raise Refused(f"wb-new-space failed: {(p.stderr or p.stdout).strip() or 'exit ' + str(p.returncode)}")
     if not res.get("ok"):
-        left = (f" What it left is the user's to finish or remove, in the terminal: {res['left']}"
-                if res.get("left") else "")
-        raise Refused(f"The space wasn't made: {res.get('error')}.{left}")
+        # the folder and the steps done, not wb-new-space's own 'left': that ends in an rm -rf, and
+        # removing files is the user's call in the terminal, not a command to hand a chat
+        left = (f" It left {tilde(res['root'])} ({', '.join(res['done'])}): the user can finish or remove it "
+                f"in the terminal." if res.get("done") else "")
+        why = str(res.get("error")).replace(os.path.expanduser("~") + os.sep, "~" + os.sep)
+        raise Refused(f"The space wasn't made: {why}.{left}")
     root = res["root"]
     _, mine = persona_spaces()  # fail closed: the chat that made it must be able to see it
     seen = next((s for s in mine if os.path.realpath(s["root"]) == os.path.realpath(root)), None)
     if seen is None:
-        raise Refused(f"Made {root}, but this account can't see it as a space. Check it in the terminal "
+        raise Refused(f"Made {tilde(root)}, but this account can't see it as a space. Check it in the terminal "
                       f"(wb-doctor); nothing was removed.")
     how = ("a branch per task, merged into main on this Mac" if res.get("worktrees")
            else "a backlog, no branches")
-    return (f"Made {seen['label']} at {root}: git and a backlog, {how}. It's one of this account's spaces now. "
+    return (f"Made {seen['label']} at {tilde(root)}: git and a backlog, {how}. It's one of this account's spaces now. "
             f"Next: shape it with the user and file its epic with create_bead (space {seen['label']!r}): the why "
             f"in description, decisions in design, open questions in notes; then its first beads. To build, "
             f"the user opens a terminal and picks {seen['label']} in the launcher.")

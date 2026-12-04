@@ -154,6 +154,7 @@ assert_not_contains "nothing closes, claims or defers" "$(grep -E '^(close|undef
 cat > "$T/bd-init" <<EOF
 #!/bin/sh
 if [ "\$1" = init ]; then
+  [ -n "\${FAKE_INIT_RC:-}" ] && { echo "init broke"; exit "\$FAKE_INIT_RC"; }
   mkdir -p .beads && : > .beads/config.yaml && printf '[]' > .beads/fake.json
   printf '<!-- BEGIN BEADS -->\nbd block\n<!-- END BEADS -->\n' > CLAUDE.md
   git add -A && git commit -qm "bd init"; exit
@@ -209,7 +210,13 @@ assert_contains "a name with a / is refused" "$(call create_space '{"kind":"tool
 assert_contains "a name starting with . is refused" "$(call create_space '{"kind":"tool","name":".hidden"}')" "ERR"
 assert_contains "a name a space has is refused" "$(call create_space '{"kind":"tool","name":"acme"}')" "ERR"
 assert_contains "a kind it doesn't know is refused" "$(call create_space '{"kind":"app","name":"Thing"}')" "ERR"
+out="$(FAKE_INIT_RC=3 call create_space '{"kind":"tool","name":"Broken"}')"
+assert_contains "a failed run is refused" "$out" "ERR"
+assert_contains "... naming what it left" "$out" "Broken"
+assert_not_contains "... never offering a removal command to the chat" "$out" "rm -rf"
+unchanged "... and spaces.toml is as it was"
 assert_contains "a path is not an argument" "$(call create_space '{"kind":"tool","name":"Thing","root":"'$T'/x"}')" "ERR"
+rm -rf "$T/dev/Broken"
 if [ -e "$T/dev/Thing" ] || [ -e "$T/x" ]; then bad "a refused call made a folder"; else ok "... none of them made a folder"; fi
 unchanged "... nor touched spaces.toml"
 

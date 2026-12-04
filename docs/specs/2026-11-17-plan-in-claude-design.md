@@ -90,8 +90,9 @@ so every name check and the fail-closed config write are the terminal's own.
   of another account; several areas and none named; a name or kind `wb-new-space` refuses. Each
   says how to go on, usually `wb-new-space` in the terminal, which asks.
 - **Read back.** After making it, the space must be among the persona's visible spaces, or the call
-  fails, naming the folder. A failed run's leftovers are reported, never removed: removing files is
-  the user's call, in the terminal.
+  fails, naming the folder. A failed run's leftovers (its folder and the steps done, a timeout
+  included) are reported, never removed, and no removal command goes to the chat: removing files is
+  the user's call, in the terminal. Paths in its replies show the home folder as `~`.
 - The tool's description tells Claude to agree the name and kind with the user first, and its
   result says what's next: the project's epic, filed with `create_bead`, then building from the
   launcher.
