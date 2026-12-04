@@ -259,7 +259,8 @@ named there loses its wave (one named nowhere is not judged and keeps it).
   protected beads, other proposals, release?, candidates, questions. The user accepts, reverses or
   edits each; Claude applies through `wb-groom` (`undo`, `apply --proposal <n>`) so every change
   still goes through the policy and the run record. A proposal whose write failed can be applied
-  again once the cause is fixed; one that went through is refused a second time. Candidates the
+  again once the cause is fixed; one that went through is refused a second time, and so is one
+  whose read-back failed too, since it may have written. Candidates the
   user accepts become beads.
 - The launcher asks `wb-groom status <space>` for all of this (a few seconds at most; a failure or a
   slow answer adds nothing to the screens). `review` names the newest run without a `reviewed` file

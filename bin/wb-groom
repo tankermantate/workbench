@@ -41,7 +41,8 @@
       to before.jsonl, its result to applied.jsonl): icebox, wave, unwave, priority, close,
       undefer, attention, unattention. merge, dep and date are applied by hand in review.
       A full apply of a run that has a before.jsonl is refused, as is a proposal applied twice;
-      a proposal whose write failed (its applied.jsonl line has "error") may be applied again.
+      a proposal whose write failed (its applied.jsonl line has "error") may be applied again,
+      unless that try's read-back failed too (updated_at null): it may have written, so it's refused.
   wb-groom undo RUN_DIR [ID]
       Restores labels, priority, status and notes from before.jsonl (the first record of a
       bead wins) and appends no note; each is recorded in undone.jsonl and skipped on a second
@@ -196,10 +197,14 @@ def cmd_apply(run_dir, root, plan_dir, number, partial=False):
         if p["kind"] in wb_groom.BY_HAND:
             return refuse(f"proposal {number} ({p['kind']}) is applied by hand in review")
         # Only a try that went through counts: one that failed (an "error" row) may be tried again
-        # once the cause is fixed; it reads the bead afresh, and undo chains through its row.
-        if any(r.get("proposal") == number and not r.get("error")
-               for r in wb_groom.read_jsonl(os.path.join(run_dir, "applied.jsonl"))):
+        # once the cause is fixed; it reads the bead afresh, and undo chains through its row. A
+        # failed try whose read-back also failed (updated_at null) may have written: refuse it.
+        tries = [r for r in wb_groom.read_jsonl(os.path.join(run_dir, "applied.jsonl")) if r.get("proposal") == number]
+        if any(not r.get("error") for r in tries):
             return refuse(f"proposal {number} already applied")
+        if any(r.get("updated_at") is None for r in tries):
+            return refuse(f"proposal {number} may have been written (its read-back failed); "
+                          "check the bead and apply it by hand in review")
         # the label an op names; wave, unwave and priority carry theirs in `to`
         value = {"icebox": wb_groom.ICEBOX, "attention": wb_groom.ATTENTION,
                  "unattention": wb_groom.ATTENTION}.get(p["kind"], p["to"])

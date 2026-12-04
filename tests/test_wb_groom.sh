@@ -431,6 +431,13 @@ out="$(undo acme-9 2>&1)"; rc=$?
 assert_eq "retry: undo takes the bead back, exit 0" "$rc" "0"
 assert_eq "retry: ... to its priority before the first try" "$(field acme-9 priority)" "2"
 assert_eq "retry: ... and its labels before the run" "$(field acme-9 labels)" "[]"
+# ... but not when the failed try's read-back failed: it may have been written (fail closed)
+fresh; cp "$T/D.json" "$T/r/decisions.json"; apply >/dev/null 2>&1; PRI=$(pnum priority)
+printf '{"id":"acme-9","proposal":%s,"error":"bd show timed out","updated_at":null,"step":"x"}\n' "$PRI" >> "$T/r/applied.jsonl"
+n=$(nwrites); apply --proposal "$PRI" >/dev/null 2>"$T/err"; rc=$?
+assert_eq "retry: an unverified try is refused, exit 7" "$rc" "7"
+assert_contains "retry: ... saying it may have been written" "$(cat "$T/err")" "may have been written"
+assert_eq "retry: ... and writes nothing" "$(nwrites)" "$n"
 
 # wb-bh8: the restore went through but undone.jsonl can't record it: say so, exit 8, no traceback
 fresh; printf '%s' '{"changes":[{"id":"acme-10","kind":"icebox","why":"w","protected":false}]}' > "$T/r/decisions.json"
