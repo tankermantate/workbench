@@ -257,6 +257,12 @@ but tabs are the usual way in). So:
 - **every new window and tab** shows the launcher
 - **`q`** gives a plain shell in the folder the tab opened in
 - **typing `launch`** brings the start screen up from anywhere, any time
+- **`launch <bead-id>`** (the full id, like `acme-a2`) skips both screens and starts the session on
+  that bead, as picking it on screen 2 would: an open bead goes through the space's session command,
+  a claimed one resumes its worktree (never a second one), a closed one refuses. `wb-backlog locate`
+  finds the space: it asks the store last seen with that prefix (every store read, screen 1's counts
+  included, remembers its prefix in `~/.cache/workbench/bead-prefixes.json`), else every store at
+  once. An id no space has, or more than one has, refuses and leaves a normal prompt (wb-alz.1).
 
 **`q`, Esc or Ctrl-C on either screen leaves you at a normal prompt.** It is never stuck, and it
 never exits the window.

@@ -21,6 +21,12 @@
       its last claim note (lib/wb_session.py worktree_of). The one updated last
       (grooming's writes aside) when several are; exits 1 if none. --status adds
       a tab and its status (end-session --if-merged keeps a worktree whose bead is open)
+  wb-backlog locate SPACES_TSV ID
+      where a full bead id lives, for launch <bead-id>: the 1-based row of SPACES_TSV
+      (wb-spaces' output) whose store has it, its status and its claimed worktree (or -),
+      tab-separated. The store last found for ID's prefix is asked first (a cache in
+      ~/.cache/workbench/bead-prefixes.json, WB_PREFIX_CACHE), else every space's store at once. Exits 1 when no store, or
+      more than one, has it; 2 for an id with no prefix. Both say why on stderr.
   wb-backlog preview FILE ID [QUERY]
       the preview pane for one bead, from a snapshot, with QUERY's words
       highlighted in the title and description (lib/wb_search.py)
@@ -122,6 +128,7 @@ def read(root, *extra):
             data = run_bd(root, *extra)
     except BdError as e:
         return e.state, []
+    learn_prefix(root, data)
     global GROOMED
     if any(b.get("status") == "in_progress" for b in data):  # only a claim's age reads them
         GROOMED = wb_touched.grooming_stamps(root)
@@ -353,6 +360,122 @@ def cmd_claimed(root, path, status=False):
     return 0
 
 
+ID_RE = re.compile(r"(.+)-[A-Za-z0-9]+(?:\.\d+)*")  # prefix, then the hash, then .N for each level of child
+
+
+def prefix_cache():
+    return os.environ.get("WB_PREFIX_CACHE") or os.path.expanduser("~/.cache/workbench/bead-prefixes.json")
+
+
+def read_prefixes():
+    try:
+        with open(prefix_cache()) as f:
+            d = json.load(f)
+        return d if isinstance(d, dict) else {}
+    except (OSError, ValueError):
+        return {}
+
+
+def remember_prefix(prefix, store):
+    d = read_prefixes()
+    if d.get(prefix) == store:
+        return
+    d[prefix] = store
+    path = prefix_cache()
+    try:
+        os.makedirs(os.path.dirname(path), exist_ok=True)
+        part = f"{path}.{os.getpid()}.part"  # screen 1 reads its stores in parallel
+        with open(part, "w") as f:
+            json.dump(d, f)
+        os.replace(part, path)
+    except OSError:
+        pass  # only the next lookup is slower
+
+
+def learn_prefix(root, data):
+    """Every read of a store tells launch <bead-id> where its prefix lives (screen 1 reads them all)."""
+    m = ID_RE.fullmatch(str(data[0].get("id") or "")) if data else None
+    top = wb_session.store_root(root)
+    if m and top:
+        remember_prefix(m.group(1), os.path.realpath(top))
+
+
+def show(root, bead_id):
+    """The bead with exactly this id from ROOT's store, or None (not there, or bd failed)."""
+    try:
+        p = subprocess.run([BD, "show", bead_id, "--json"], cwd=root, text=True, capture_output=True,
+                           timeout=TIMEOUT, start_new_session=True)
+    except (OSError, subprocess.TimeoutExpired):
+        return None
+    start = re.search(r"^\[", p.stdout, re.M)  # bd can print 'Warning: …' lines first
+    if p.returncode != 0 or not start:
+        return None
+    try:
+        data = json.loads(p.stdout[start.start():])
+    except json.JSONDecodeError:
+        return None
+    # exact: never a bead bd matched some other way
+    return next((b for b in data if isinstance(b, dict) and b.get("id") == bead_id), None)
+
+
+def cmd_locate(tsv, bead_id):
+    m = ID_RE.fullmatch(bead_id)
+    if not m:
+        print(f"workbench: {bead_id!r} is not a full bead id (like acme-a2 or acme-a2.1)", file=sys.stderr)
+        return 2
+    prefix = m.group(1)
+    try:
+        with open(tsv) as f:
+            rows = [line.rstrip("\n").split("\t") for line in f if line.strip()]
+    except OSError as e:
+        print(f"workbench: can't read the spaces: {e}", file=sys.stderr)
+        return 1
+    stores = {}  # store folder -> (row number, root): one bd call per store, however many spaces share it
+    for n, r in enumerate(rows, 1):
+        if len(r) < 4 or r[3] == "false":
+            continue
+        top = wb_session.store_root(r[2])
+        if top is None:
+            continue
+        top = os.path.realpath(top)
+        # a space rooted at the store itself names it best
+        if top not in stores or os.path.realpath(r[2]) == top:
+            stores[top] = (n, r[2])
+    if shutil.which(BD) is None:
+        print("workbench: bd is not installed", file=sys.stderr)
+        return 1
+    hits = {}
+    known = read_prefixes().get(prefix)
+    if known in stores:
+        b = show(stores[known][1], bead_id)
+        if b:
+            hits[known] = b
+    if not hits:  # never seen, or the store moved on: ask them all at once
+        rest = [t for t in stores if t != known]
+        found = [None] * len(rest)
+
+        def ask(i):
+            found[i] = show(stores[rest[i]][1], bead_id)
+        threads = [threading.Thread(target=ask, args=(i,)) for i in range(len(rest))]
+        for t in threads:
+            t.start()
+        for t in threads:
+            t.join()
+        hits = {t: b for t, b in zip(rest, found) if b}
+    if not hits:
+        print(f"workbench: no space has a bead {bead_id}", file=sys.stderr)
+        return 1
+    if len(hits) > 1:
+        names = ", ".join(rows[stores[t][0] - 1][0] for t in hits)
+        print(f"workbench: more than one space has a bead {bead_id} ({names}); start it from the launcher",
+              file=sys.stderr)
+        return 1
+    (top, b), = hits.items()
+    remember_prefix(prefix, top)
+    print(f"{stores[top][0]}\t{b.get('status', '')}\t{worktree(b)}")
+    return 0
+
+
 def cmd_summary(root):
     state, data = read(root)
     if state != "ok":
@@ -434,6 +557,8 @@ def main(argv):
         return cmd_claimed(args[1], args[2])
     if len(args) == 4 and args[0] == "claimed" and args[3] == "--status":
         return cmd_claimed(args[1], args[2], status=True)
+    if len(args) == 3 and args[0] == "locate":
+        return cmd_locate(args[1], args[2])
     if len(args) in (3, 4) and args[0] == "preview":
         return cmd_preview(*args[1:])
     print(__doc__, file=sys.stderr)
