@@ -27,7 +27,7 @@ worktree by default:
 
 1. **Refuses** on the default branch, a detached HEAD, uncommitted changes, or no `origin`.
    With every commit already on `origin/<default>`, it says there's nothing to ship (exit 0),
-   noting on the bead a merged pull request from the branch, if there is one (see 8).
+   noting on the bead a merged pull request from the branch whose head is HEAD, if there is one (see 8).
    `--yes`, `--ask` and `--method` are gone: passing one is a usage error (exit 2) that says
    wb-ship never merges.
 2. **Space**: the worktree space on this repo, picked as `end-session` picks it. Its
@@ -68,7 +68,8 @@ worktree by default:
 
 The space's `before_end` is `end-session`'s alone again. wb-ship ran it at merge time because a
 merge put the work beyond it; with no merge here, a gate that has to hold before merging belongs
-in the repo's required checks.
+in the repo's required checks. A space with a `before_end` gets a warning saying so on every
+report of an unmerged pull request, since `end-session` skips it once the branch is merged.
 
 Exit codes: 0 reported (green and open, merged, or nothing to ship) · 1 refused, red, or a failed
 gate · 2 usage · 11 checks or the review still running.

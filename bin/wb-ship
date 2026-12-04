@@ -107,7 +107,8 @@ def space_for(top, main):
     keyed = [r for r in found if os.path.basename(top).startswith(r[6] + "-")]
     r = (keyed or found)[0]
     unset = lambda i: None if len(r) <= i or r[i] == "-" else r[i]  # noqa: E731
-    return {"key": r[6], "label": r[0], "root": r[2], "claude_config": unset(7), "gh": unset(10)}
+    return {"key": r[6], "label": r[0], "root": r[2], "claude_config": unset(7), "gh": unset(10),
+            "before_end": unset(12)}
 
 
 def reviewer_env(space):
@@ -282,7 +283,7 @@ def merger(pr):
     return login if isinstance(login, str) and login else None
 
 
-def report(top, number, url):
+def report(top, number):
     """What GitHub says of the pull request, as it says it: wb-ship doesn't read the repo's tiers,
     it shows them. Returns (merged?, who merged it)."""
     rc, out, _ = gh("pr", "view", str(number), "--json",
@@ -344,7 +345,8 @@ def ship(target, wait):
         prs = None
     if not git("merge-base", "--is-ancestor", "HEAD", f"origin/{base}", cwd=top)[0]:
         # merged by a merge commit (or never branched off): note the merge if a pull request made it
-        done = next((p for p in prs or [] if isinstance(p, dict) and p.get("state") == "MERGED"), None)
+        done = next((p for p in prs or [] if isinstance(p, dict) and p.get("state") == "MERGED"
+                     and p.get("headRefOid") == head), None)
         if done:
             bead.merged(done["number"], base, merger(done))
         print(f"✓ nothing to ship: every commit is already on {base}. " + leaving(top))
@@ -413,7 +415,12 @@ def ship(target, wait):
     if rules and not review_step(top, main, number, head, reviewer, started, deadline):
         print(f"The AI review of PR #{number} is still running; run wb-ship again to keep waiting.")
         return 11
-    merged, by = report(top, number, url)
+    merged, by = report(top, number)
+    if space and space["before_end"] and not merged:
+        # end-session skips before_end once the branch is merged, so it no longer guards a merge
+        print("  warning: this space's before_end runs at end-session only, which skips it once the branch "
+              "is merged; what must hold before a merge belongs in the repo's required checks on GitHub.",
+              file=sys.stderr)
     if merged:
         bead.merged(number, base, by)
         print(f"✓ PR #{number} is merged into {base}{f' by {by}' if by else ''}. " + leaving(top))

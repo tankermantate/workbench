@@ -154,7 +154,8 @@ export MARKERS="$T/markers"; mkdir -p "$MARKERS"
 conf "$h" "before_end = 'echo ran > \"\$MARKERS/env\"; exit 1'"
 fresh; checks "$GREEN_JSON"
 w=$(wt "$h" feat/gated); commit "$w" gt
-"$S" "$w" >/dev/null 2>&1; assert_eq "before_end set: green still exits 0" "$?" "0"
+out=$("$S" "$w" 2>&1); assert_eq "before_end set: green still exits 0" "$?" "0"
+assert_contains "... but warns it isn't run before the merge" "$out" "before_end"
 [ -e "$MARKERS/env" ] && bad "before_end not run by wb-ship" || ok "before_end not run by wb-ship"
 conf "$h"
 
@@ -164,6 +165,9 @@ assert_contains "nothing to ship: the end-session line" "$out" "end-session"
 w=$(wt "$h" feat/merged-commit)
 printf '[{"id":"acme-2","title":"M","status":"in_progress","notes":"Branch: feat/merged-commit (worktree at %s)"}]\n' "$w" > "$h/.beads/fake.json"
 rm -f "$T/bd.log"; FAKE_BD_LOG="$T/bd.log" FAKE_GH_PRS='[{"number":8,"state":"MERGED","headRefOid":"x","url":"u","mergedBy":{"login":"owner"}}]' "$S" "$w" >/dev/null 2>&1
+assert_not_contains "nothing to ship: an old merged PR at another head isn't credited" "$(cat "$T/bd.log")" "merged"
+msha=$(git -C "$w" rev-parse HEAD)
+rm -f "$T/bd.log"; FAKE_BD_LOG="$T/bd.log" FAKE_GH_PRS="[{\"number\":8,\"state\":\"MERGED\",\"headRefOid\":\"$msha\",\"url\":\"u\",\"mergedBy\":{\"login\":\"owner\"}}]" "$S" "$w" >/dev/null 2>&1
 assert_contains "merged by a merge commit (nothing to ship): the merge is noted" "$(cat "$T/bd.log")" "update acme-2 --append-notes PR #8 merged into main by owner"
 
 # ---- a rejected push stops everything
