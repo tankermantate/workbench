@@ -10,6 +10,7 @@
 # Without FAKE_BD_DIR, it prints $PWD/.beads/fake.json (screen tests: one store per space),
 # except:
 #   --closed-after  prints $PWD/.beads/fake-closed.json, or [] without one
+#   .beads/fake-missing  list answers 'no beads database found', exit 1 (a store bd can't read)
 #   show ID   walks up to .beads/fake.json and prints [that bead], or exits 1;
 #             FAKE_BD_SLEEP sleeps first, FAKE_BD_WARN prints a Warning line first
 #             (FAKE_BD_WARN=bracket: a '[warn] …' line, which looks like JSON)
@@ -200,6 +201,8 @@ PY
   case " $* " in
     *" --closed-after "*) if [ -f .beads/fake-closed.json ]; then cat .beads/fake-closed.json; else echo '[]'; fi; exit 0 ;;
   esac
+  # .beads/fake-missing: a .beads whose database is gone, answered as bd does
+  [ -f .beads/fake-missing ] && { echo "Error: no beads database found" >&2; exit 1; }
   [ -f .beads/fake.json ] || exit 0
   case " $* " in
     *" --parent "*)   # list --parent P: P's children (closed ones too only with --all, as in bd)

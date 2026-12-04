@@ -9,6 +9,13 @@ What changed for you in each workbench release. Update with `wb-update`.
   account's area. The chat names it; workbench picks the folder, and refuses when it can't tell
   which Claude config the account is. Then the chat can file the project's epic straight away.
 
+- Grooming you can trust unattended. A grooming run that fails (an expired Claude login, say)
+  posts a macOS notification saying why, instead of waiting for you to open the launcher. The
+  launcher counts earlier runs still to review (`groomed Sat · review · 4 earlier unreviewed`).
+  `wb-groom apply --proposal N` can apply again a proposal whose write failed, once the cause is
+  fixed. `wb-groom undo` reports a restore it can't record in `undone.jsonl` and exits 8,
+  instead of a traceback.
+
 - `wb-ship` never merges. It pushes, opens the pull request, waits for CI and reports: the checks,
   and the pull request's labels (a repo's own risk tiers, say), review decision and auto-merge as
   GitHub has them. Merging is GitHub's and the repo's: its required checks, its own auto-merge

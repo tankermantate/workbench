@@ -1,9 +1,12 @@
 #!/usr/bin/env bash
-# Fake osascript for wb-tabs --jump, picked with WB_OSASCRIPT, so no suite can switch a real tab.
+# Fake osascript for wb-tabs --jump and wb-groom's failure notice, picked with WB_OSASCRIPT, so no
+# suite can switch a real tab or post a real notification.
 #   FAKE_OSA_LOG   each call's last argument (the tty) is appended to it
+#   FAKE_OSA_ARGV_LOG  each call's whole argv, one JSON list per line
 #   FAKE_OSA_OUT   what the script answers (default: found)
 #   FAKE_OSA_ERR   its stderr; FAKE_OSA_RC its exit code (default 0)
 [ -n "${FAKE_OSA_LOG:-}" ] && echo "${*: -1}" >> "$FAKE_OSA_LOG"
+[ -n "${FAKE_OSA_ARGV_LOG:-}" ] && python3 -c 'import json,sys; print(json.dumps(sys.argv[1:]))' "$@" >> "$FAKE_OSA_ARGV_LOG"
 [ -n "${FAKE_OSA_ERR:-}" ] && echo "$FAKE_OSA_ERR" >&2
 [ "${FAKE_OSA_RC:-0}" = 0 ] && echo "${FAKE_OSA_OUT:-found}"
 exit "${FAKE_OSA_RC:-0}"

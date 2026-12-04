@@ -417,6 +417,44 @@ apply --proposal "$(pnum priority)" >/dev/null 2>&1
 assert_contains "stopped run then a proposal, no edit: undo restores it" "$(undo 2>&1)" "acme-9: restored"
 assert_eq "... to its priority" "$(field acme-9 priority)" "2"
 
+# wb-wz2: a proposal whose write failed can be applied again once the cause is fixed
+fresh; cp "$T/D.json" "$T/r/decisions.json"; apply >/dev/null 2>&1
+PRI=$(pnum priority)
+FAKE_BD_UPDATE_FAIL_ID=acme-9 apply --proposal "$PRI" >/dev/null 2>"$T/err"
+assert_eq "retry: the first try fails, exit 5" "$?" "5"
+apply --proposal "$PRI" >"$T/out" 2>"$T/err"; rc=$?
+assert_eq "retry: a failed proposal applies on a second try, exit 0" "$rc" "0"
+assert_eq "retry: ... the bead has it" "$(field acme-9 priority)" "1"
+apply --proposal "$PRI" >/dev/null 2>"$T/err"; assert_eq "retry: ... and once it went through, a third is refused" "$?" "7"
+assert_contains "retry: ... as already applied" "$(cat "$T/err")" "already applied"
+out="$(undo acme-9 2>&1)"; rc=$?
+assert_eq "retry: undo takes the bead back, exit 0" "$rc" "0"
+assert_eq "retry: ... to its priority before the first try" "$(field acme-9 priority)" "2"
+assert_eq "retry: ... and its labels before the run" "$(field acme-9 labels)" "[]"
+# ... but not when the failed try's read-back failed: it may have been written (fail closed)
+fresh; cp "$T/D.json" "$T/r/decisions.json"; apply >/dev/null 2>&1; PRI=$(pnum priority)
+printf '{"id":"acme-9","proposal":%s,"error":"bd show timed out","updated_at":null,"step":"x"}\n' "$PRI" >> "$T/r/applied.jsonl"
+n=$(nwrites); apply --proposal "$PRI" >/dev/null 2>"$T/err"; rc=$?
+assert_eq "retry: an unverified try is refused, exit 7" "$rc" "7"
+assert_contains "retry: ... saying it may have been written" "$(cat "$T/err")" "may have been written"
+assert_eq "retry: ... and writes nothing" "$(nwrites)" "$n"
+
+# wb-bh8: the restore went through but undone.jsonl can't record it: say so, exit 8, no traceback
+fresh; printf '%s' '{"changes":[{"id":"acme-10","kind":"icebox","why":"w","protected":false}]}' > "$T/r/decisions.json"
+apply >/dev/null 2>&1; : > "$T/r/undone.jsonl"; chmod 444 "$T/r/undone.jsonl"   # readable, not appendable
+if [ "$(id -u)" != 0 ]; then
+  out="$(undo 2>&1)"; rc=$?
+  assert_eq "undo, unrecordable: exit 8" "$rc" "8"
+  assert_not_contains "... no traceback" "$out" "Traceback"
+  assert_contains "... says the bead was restored but not recorded" "$out" "acme-10: restored, but not recorded in undone.jsonl"
+  assert_eq "... the restore itself stands" "$(field acme-10 labels)" "[]"
+  chmod 644 "$T/r/undone.jsonl"
+  out="$(undo 2>&1)"; rc=$?
+  assert_eq "... a second undo refuses rather than write again, exit 8" "$rc" "8"
+  assert_contains "... naming the bead" "$out" "acme-10 changed since the run; not undone"
+fi
+chmod 644 "$T/r/undone.jsonl"
+
 # I3 and M4: undefer and close come back exactly, and note the op
 fresh; addbead '{"id":"acme-14","title":"Later","status":"deferred","priority":2,"labels":[],"defer_until":"2027-01-05T00:00:00Z","updated_at":"2026-10-01T00:00:00Z"}'
 printf '%s' '{"changes":[{"id":"acme-14","kind":"undefer","why":"back","protected":false},{"id":"acme-1","kind":"close","why":"done","protected":false}]}' > "$T/r/decisions.json"
@@ -614,6 +652,24 @@ FAKE_CLAUDE_RC=1 FAKE_CLAUDE_OUT='{"type":"result","subtype":"success","is_error
 assert_eq "login expired: exit 10" "$rc" "10"
 assert_contains "login expired: summary quotes the judge's error" "$(cat "$(newest acme)/summary.md")" "the judge failed (exit 1): Failed to authenticate: OAuth session expired"
 assert_contains "login expired: summary says the fix" "$(cat "$(newest acme)/summary.md")" "log in again on the space's Claude account"
+# wb-5gf: a run that stops with nothing applied posts a macOS notification; a run that applied doesn't
+osa() { python3 -c "import json; r=[json.loads(l) for l in open('$T/osa.log')]; print(len(r)); [print(x[-2], '|', x[-1]) for x in r]" 2>/dev/null || echo 0; }
+rm -f "$T/osa.log"; FAKE_OSA_ARGV_LOG="$T/osa.log" FAKE_CLAUDE_RC=3 groom acme >/dev/null 2>&1
+assert_eq "notify: a failed judge posts one notification" "$(osa | head -1)" "1"
+assert_contains "notify: ... titled with the space" "$(osa)" "| workbench: grooming failed in acme"
+assert_contains "notify: ... saying why" "$(osa)" "the judge failed (exit 3); nothing applied"
+rm -f "$T/osa.log"; FAKE_OSA_ARGV_LOG="$T/osa.log" FAKE_CLAUDE_RC=1 FAKE_CLAUDE_OUT='{"type":"result","is_error":true,"result":"Failed to authenticate: OAuth session expired"}' \
+  groom acme >/dev/null 2>&1
+assert_contains "notify: an expired login says what fixes it" "$(osa)" "Claude login expired: log in again on the space's Claude account"
+rm -f "$T/osa.log"; FAKE_OSA_RC=1 FAKE_OSA_ERR=boom FAKE_CLAUDE_RC=3 groom acme >/dev/null 2>"$T/err"; rc=$?
+assert_eq "notify: a failing osascript doesn't change the exit" "$rc" "10"
+assert_not_contains "notify: ... nor shows its error" "$(cat "$T/err")" "boom"
+assert_contains "notify: ... and the summary is still written" "$(cat "$(newest acme)/summary.md")" "the judge failed (exit 3)"
+reset_stores; rm -f "$T/osa.log"; FAKE_OSA_ARGV_LOG="$T/osa.log" groom acme >/dev/null 2>&1
+assert_eq "notify: a run that applied posts nothing" "$(osa)" "0"
+reset_stores; rm -f "$T/osa.log"; FAKE_OSA_ARGV_LOG="$T/osa.log" FAKE_BD_UPDATE_FAIL_ID=acme-10 groom acme >/dev/null 2>&1
+assert_contains "notify: an apply that stopped partway posts too" "$(osa)" "apply stopped (exit 5); see apply.log"
+reset_stores; : > "$T/bd.log"
 # the judge leaves no decisions.json
 mkdir -p "$T/judge2"; printf 'I could not finish.\n' > "$T/judge2/summary.md"
 FAKE_CLAUDE_GROOM="$T/judge2" groom acme >/dev/null 2>"$T/err"; rc=$?

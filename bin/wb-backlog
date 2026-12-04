@@ -21,6 +21,13 @@
       its last claim note (lib/wb_session.py worktree_of). The one updated last
       (grooming's writes aside) when several are; exits 1 if none. --status adds
       a tab and its status (end-session --if-merged keeps a worktree whose bead is open)
+  wb-backlog locate SPACES_TSV ID
+      where a full bead id lives, for launch <bead-id>: the 1-based row of SPACES_TSV
+      (wb-spaces' output) whose store has it, its status and its claimed worktree (or -),
+      tab-separated. The stores seen with ID's prefix, and any whose prefix was never seen, are
+      asked first (every store read remembers its prefix in ~/.cache/workbench/bead-prefixes.json,
+      WB_PREFIX_CACHE; off for none), else every space's store at once. Exits 1 when no store, or
+      more than one, has it; 2 for an id with no prefix. Both say why on stderr.
   wb-backlog preview FILE ID [QUERY]
       the preview pane for one bead, from a snapshot, with QUERY's words
       highlighted in the title and description (lib/wb_search.py)
@@ -30,6 +37,7 @@ Order: wave:1, then wave:2, then everything else, then the icebox (label
 deferred ones until their defer date passes.
 """
 import datetime
+import fcntl
 import json
 import os
 import re
@@ -121,7 +129,10 @@ def read(root, *extra):
         if not data:  # a locked store has answered [] with exit 0; look once more
             data = run_bd(root, *extra)
     except BdError as e:
+        if e.state == "unreadable":  # no database at all: nothing a lookup could find there
+            learn_prefix(root, [])
         return e.state, []
+    learn_prefix(root, data)
     global GROOMED
     if any(b.get("status") == "in_progress" for b in data):  # only a claim's age reads them
         GROOMED = wb_touched.grooming_stamps(root)
@@ -353,6 +364,149 @@ def cmd_claimed(root, path, status=False):
     return 0
 
 
+ID_RE = re.compile(r"(.+)-[A-Za-z0-9]+(?:\.\d+)*")  # prefix, then the hash, then .N for each level of child
+
+
+def prefix_cache():
+    return os.environ.get("WB_PREFIX_CACHE") or os.path.expanduser("~/.cache/workbench/bead-prefixes.json")
+
+
+def read_prefixes():
+    """{prefix: [store folder, …]}: a list, since two stores (two clones of a repo) can share one."""
+    if prefix_cache() == "off":
+        return {}
+    try:
+        with open(prefix_cache()) as f:
+            d = json.load(f)
+    except (OSError, ValueError):
+        return {}
+    if not isinstance(d, dict):
+        return {}
+    return {k: [v] if isinstance(v, str) else [x for x in v if isinstance(x, str)]
+            for k, v in d.items() if isinstance(v, (str, list))}
+
+
+def remember_prefix(prefix, store):
+    if prefix_cache() == "off" or store in read_prefixes().get(prefix, []):
+        return
+    path = prefix_cache()
+    try:
+        os.makedirs(os.path.dirname(path), exist_ok=True)
+        # screen 1 reads its stores in parallel: without the lock, one write drops another's entry
+        with open(path + ".lock", "w") as lock:
+            fcntl.flock(lock, fcntl.LOCK_EX)
+            d = read_prefixes()
+            d.setdefault(prefix, [])
+            if store not in d[prefix]:
+                d[prefix].append(store)
+            part = f"{path}.{os.getpid()}.part"
+            with open(part, "w") as f:
+                json.dump(d, f)
+            os.replace(part, path)
+    except OSError:
+        pass  # only the next lookup is slower
+
+
+def learn_prefix(root, data):
+    """Every read of a store tells launch <bead-id> where its prefix lives (screen 1 reads them all).
+    A store with no beads goes under "", which no id has: a lookup needn't ask it until a later
+    read finds beads there and learns their prefix."""
+    top = wb_session.store_root(root)
+    if not top:
+        return
+    if not data:
+        remember_prefix("", os.path.realpath(top))
+        return
+    m = ID_RE.fullmatch(str(data[0].get("id") or ""))
+    if m:
+        remember_prefix(m.group(1), os.path.realpath(top))
+
+
+def show(root, bead_id):
+    """The bead with exactly this id from ROOT's store, or None (not there, or bd failed)."""
+    try:
+        p = subprocess.run([BD, "show", bead_id, "--json"], cwd=root, text=True, capture_output=True,
+                           timeout=TIMEOUT, start_new_session=True)
+    except (OSError, subprocess.TimeoutExpired):
+        return None
+    if p.returncode != 0:
+        return None
+    # the first line-start '[' that parses: bd can print 'Warning: …' first, and '[warn] …'
+    # looks like JSON too (as in lib/session.sh)
+    data = None
+    for m in re.finditer(r"^\[", p.stdout, re.M):
+        try:
+            data = json.JSONDecoder().raw_decode(p.stdout[m.start():])[0]
+            break
+        except json.JSONDecodeError:
+            continue
+    if not isinstance(data, list):
+        return None
+    # exact: never a bead bd matched some other way
+    return next((b for b in data if isinstance(b, dict) and b.get("id") == bead_id), None)
+
+
+def cmd_locate(tsv, bead_id):
+    m = ID_RE.fullmatch(bead_id)
+    if not m:
+        print(f"workbench: {bead_id!r} is not a full bead id (like acme-a2 or acme-a2.1)", file=sys.stderr)
+        return 2
+    prefix = m.group(1)
+    try:
+        with open(tsv) as f:
+            rows = [line.rstrip("\n").split("\t") for line in f if line.strip()]
+    except OSError as e:
+        print(f"workbench: can't read the spaces: {e}", file=sys.stderr)
+        return 1
+    stores = {}  # store folder -> (row number, root): one bd call per store, however many spaces share it
+    for n, r in enumerate(rows, 1):
+        if len(r) < 4 or r[3] == "false":
+            continue
+        top = wb_session.store_root(r[2])
+        if top is None:
+            continue
+        top = os.path.realpath(top)
+        # a space rooted at the store itself names it best
+        if top not in stores or os.path.realpath(r[2]) == top:
+            stores[top] = (n, r[2])
+    if shutil.which(BD) is None:
+        print("workbench: bd is not installed", file=sys.stderr)
+        return 1
+    def ask_all(tops):
+        found = [None] * len(tops)
+
+        def ask(i):
+            found[i] = show(stores[tops[i]][1], bead_id)
+        threads = [threading.Thread(target=ask, args=(i,)) for i in range(len(tops))]
+        for t in threads:
+            t.start()
+        for t in threads:
+            t.join()
+        return {t: b for t, b in zip(tops, found) if b}
+
+    # Every store seen with this prefix, and every store whose prefix was never learned (it could
+    # hold anything), so two stores sharing an id are both asked and refused, never one picked.
+    # Once screen 1 has read them all, that is just the prefix's own stores.
+    cache = read_prefixes()
+    seen = {t for ts in cache.values() for t in ts}
+    first = [t for t in stores if t in cache.get(prefix, []) or t not in seen]
+    hits = ask_all(first)
+    if not hits:  # the remembered store moved on: ask the rest at once
+        hits = ask_all([t for t in stores if t not in first])
+    if not hits:
+        print(f"workbench: no space has a bead {bead_id}", file=sys.stderr)
+        return 1
+    if len(hits) > 1:
+        names = ", ".join(rows[stores[t][0] - 1][0] for t in hits)
+        print(f"workbench: more than one space has a bead {bead_id} ({names}); start it from the launcher",
+              file=sys.stderr)
+        return 1
+    (top, b), = hits.items()
+    remember_prefix(prefix, top)
+    print(f"{stores[top][0]}\t{b.get('status', '')}\t{worktree(b)}")
+    return 0
+
+
 def cmd_summary(root):
     state, data = read(root)
     if state != "ok":
@@ -434,6 +588,8 @@ def main(argv):
         return cmd_claimed(args[1], args[2])
     if len(args) == 4 and args[0] == "claimed" and args[3] == "--status":
         return cmd_claimed(args[1], args[2], status=True)
+    if len(args) == 3 and args[0] == "locate":
+        return cmd_locate(args[1], args[2])
     if len(args) in (3, 4) and args[0] == "preview":
         return cmd_preview(*args[1:])
     print(__doc__, file=sys.stderr)

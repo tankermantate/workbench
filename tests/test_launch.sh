@@ -227,6 +227,16 @@ assert_eq "filter-work keeps the ritual rows with no query" "$("$REPO/bin/wb-ui"
 assert_not_contains "filter-work: a search shows only matches" "$("$REPO/bin/wb-ui" filter-work "$T/start" 1 'wave')" "✦ review"
 "$REPO/bin/wb-ui" fill-counts "$T/start"; "$REPO/bin/wb-ui" render-spaces "$T/start" > "$T/screen1"
 assert_contains "screen 1: groomed Sat · review, dim, after the counts" "$(cat "$T/screen1")" $'NOW 2 · NEXT 1 · claimed 1\e[2m · groomed Sat · review\e[0m'
+# wb-uch: earlier runs still to review are counted on both screens (not "waiting": that's wb-tabs')
+mkdir -p "$T/groom/Acme/20261003-0600" "$T/groom/Acme/20261010-0600"
+"$REPO/bin/wb-ui" fill-counts "$T/start"; "$REPO/bin/wb-ui" render-spaces "$T/start" > "$T/screen1"
+assert_contains "screen 1: earlier unreviewed runs are counted" "$(cat "$T/screen1")" $'\e[2m · groomed Sat · review · 2 earlier unreviewed\e[0m'
+assert_eq "render-work: ... and on the review row" "$("$REPO/bin/wb-ui" render-work "$T/start" 1 | sed -n 2p | cut -f5)" \
+  "✦ review Saturday's grooming (2 earlier unreviewed)"
+printf 'x\n' > "$T/groom/Acme/20261017-0600/partial"
+assert_eq "render-work: ... after partial, when both" "$("$REPO/bin/wb-ui" render-work "$T/start" 1 | sed -n 2p | cut -f5)" \
+  "✦ review Saturday's grooming (partial: not the whole backlog; 2 earlier unreviewed)"
+rm -rf "$T/groom/Acme/20261003-0600" "$T/groom/Acme/20261010-0600" "$T/groom/Acme/20261017-0600/partial"
 # a partial run (the judge did not show it read the whole backlog) says so on both screens
 printf 'the judge did not confirm it read the whole backlog\n' > "$T/groom/Acme/20261017-0600/partial"
 "$REPO/bin/wb-ui" fill-counts "$T/start"; "$REPO/bin/wb-ui" render-spaces "$T/start" > "$T/screen1"

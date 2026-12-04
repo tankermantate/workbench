@@ -115,7 +115,8 @@ changes or isn't on a branch. `wb-update --version` prints the installed version
 - **New window or tab:** the launcher opens by itself. Pick a space, then a bead or
   `✦ something new`.
 - **esc:** a plain shell, in the folder the tab opened in (q in the numbered menu).
-- **`launch`:** brings the launcher back from any shell.
+- **`launch`:** brings the launcher back from any shell. **`launch <bead-id>`** (the full id, like
+  `acme-a2`) skips the screens and starts the session on that bead, or resumes it where it's claimed.
 - **`✦ more…`** (the last row of the first screen) holds the commands about workbench as a whole:
   `+ new space`, `✦ open tabs`, `✦ tidy worktrees` (`wb-tidy`), `✦ health check` (`wb-doctor`)
   and `✦ update` (`wb-update`). esc or `← back` returns to your spaces.
@@ -282,8 +283,8 @@ in this repo: `goals.md` (3-5 goals, a `date: YYYY-MM-DD` line, optional `sprint
 
 | When | What | Who |
 |---|---|---|
-| Saturday 06:00 | **Grooming**: a read-only Claude judges the backlog against the plan. `wb-groom` applies what policy allows (sprint labels, icebox of unprotected beads, `attention` flags) and leaves the rest as proposals. | launchd, unattended (`wb-groom run --all`, log in `~/.local/state/workbench/groom/launchd.log`) |
-| Next time you open the launcher | **Review**: screen 1 shows `groomed Sat · review` (`groomed Sat · partial · review` when the judge did not show it read the whole backlog, so nothing was applied unattended; or `grooming missed Oct 24, see launchd.log` when a Saturday run left nothing to review, or `grooming failed Sat, see summary` when the newest run stopped with nothing applied; `grooming failed Sat: Claude login expired, log in again` when the fix is a fresh login on the space's Claude account); the work screen has `✦ review Saturday's grooming`. Claude walks the summary with you and applies what you accept. | you, with Claude |
+| Saturday 06:00 | **Grooming**: a read-only Claude judges the backlog against the plan. `wb-groom` applies what policy allows (sprint labels, icebox of unprotected beads, `attention` flags) and leaves the rest as proposals. A run that fails (an expired Claude login, say) posts a macOS notification saying why. | launchd, unattended (`wb-groom run --all`, log in `~/.local/state/workbench/groom/launchd.log`) |
+| Next time you open the launcher | **Review**: screen 1 shows `groomed Sat · review` (`groomed Sat · partial · review` when the judge did not show it read the whole backlog, so nothing was applied unattended; `… · review · 4 earlier unreviewed` when older runs are still to review too; or `grooming missed Oct 24, see launchd.log` when a Saturday run left nothing to review, or `grooming failed Sat, see summary` when the newest run stopped with nothing applied; `grooming failed Sat: Claude login expired, log in again` when the fix is a fresh login on the space's Claude account); the work screen has `✦ review Saturday's grooming`. Claude walks the summary with you and applies what you accept. | you, with Claude |
 | A new space's first plan | **Start a plan**: a beads space with no plan and no grooming runs has `✦ start a plan` on its work screen (screen 1 says nothing). It is the strategy session below, drafting from the backlog. | you, with Claude |
 | Monthly, or when the plan is 30+ days old | **Strategy**: screen 1 shows `strategy due`; Claude prepares from the month's closes and what you reversed, and rewrites the plan with you. | you, with Claude |
 
