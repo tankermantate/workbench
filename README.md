@@ -325,7 +325,13 @@ close, claim or defer them, can't change grooming's labels (`wave:1`, `wave:2`, 
 Claude can also start a new project there, as `+ new space` does in the launcher: tell it the
 name and whether it's an idea or a tool. It goes in `~/dev` (or your area, for an idea) on the
 account Desktop is signed in as, never at a path the chat picks; when workbench can't tell which
-`claude_config` that account is, it refuses and points you to the terminal. Spec:
+`claude_config` that account is, it refuses and points you to the terminal.
+
+An idea carries over between a chat and Claude Code through its epic: the why in its
+description, decisions in its design, open questions in its notes. Ask a chat to pick up an idea
+and it reads them, with what Claude Code shipped since; before it ends, it records what you
+decided or left open. A Claude Code session on a bead in that epic gets the same thinking when it
+starts, and is asked to write back what changed. Spec:
 `docs/specs/2026-11-17-plan-in-claude-design.md`.
 
 ## The roadmap page, on the web and the phone

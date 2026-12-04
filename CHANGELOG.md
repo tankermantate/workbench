@@ -4,6 +4,12 @@ What changed for you in each workbench release. Update with `wb-update`.
 
 ## Unreleased
 
+- Carry an idea between a Claude Desktop chat and Claude Code. Its thinking lives in its epic:
+  why, decisions, open questions. A chat picks it up (`pick_up_idea`, with what Claude Code
+  shipped since) and records what changed before it ends (`write_back_idea`: decisions and
+  questions are added, dated, never replacing what a session wrote). A Claude Code session on a
+  bead in the epic gets the same thinking when it starts, and is asked to write back at close-out.
+
 - Claude Desktop can start a project: ask a chat to make one and it becomes a space (an idea or a
   tool, as `+ new space` makes them) on the account Desktop is signed in as, in `~/dev` or that
   account's area. The chat names it; workbench picks the folder, and refuses when it can't tell

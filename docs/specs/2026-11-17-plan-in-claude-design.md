@@ -56,6 +56,8 @@ had no bead store yet, so every other tool refused).
 | `update_bead` | the same fields, plus appended notes |
 | `add_dependency` | one bead waits on another in the same space |
 | `create_space` | a new project (`kind` idea or tool, `name`, `area` for an idea), made by `wb-new-space --json` (wb-kvx.24.2) |
+| `pick_up_idea` | an idea's epic (from the epic or any bead in it): why, decisions, open questions and notes, its children with closed ones' close reasons (wb-kvx.24.3) |
+| `write_back_idea` | records what changed in that epic: `decisions` added to design and `open_questions` appended to notes, each dated; `why` rewrites the description |
 
 ### The rules it keeps
 
@@ -96,6 +98,28 @@ so every name check and the fail-closed config write are the terminal's own.
 - The tool's description tells Claude to agree the name and kind with the user first, and its
   result says what's next: the project's epic, filed with `create_bead`, then building from the
   launcher.
+
+### Carrying an idea between a chat and Claude Code (wb-kvx.24.3)
+
+An idea's thinking lives in its epic bead, which both sides already share: description = why,
+design = decisions, notes = dated open questions (notes also hold other dated lines: claim notes,
+grooming's). A repo doc wouldn't do: the chat can't read files.
+
+- **Chat picks up.** `pick_up_idea` takes the epic or any bead in it and walks up to the nearest
+  epic, each step this space's own bead (no epic: refused, saying how to file one). It returns the
+  three fields whole, and the epic's children, closed ones with their close reasons: what Claude
+  Code sessions shipped, in their words.
+- **Chat writes back.** `write_back_idea` adds decisions to the design as dated lines (`- <day>:
+  …`), keeping what is there: bd has no append for design, and a chat must not replace decisions a
+  session recorded. Open questions are appended to notes (`<day>: …`). `why` replaces the
+  description, only when the user agreed one. A closed epic is refused; nothing else changes.
+- **Claude Code picks up and writes back** in `wb-session-hook` (spec
+  `2026-10-21-session-bead-design.md`): session start gives Claude the bead's epic, and close-out
+  asks for the write-back first.
+- The server's instructions tell Claude to pick up before shaping an idea and write back before
+  the conversation ends. No hook can make either side write when it stops: a chat has no end event,
+  and a Claude Code session can exit without closing its bead. So both are told up front, and Code
+  again at close-out.
 
 ## Not in this version
 

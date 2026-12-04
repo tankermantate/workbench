@@ -155,7 +155,12 @@ reading the hook JSON on stdin.
   - `/clear` starts a new session id, so it binds the launch bead again (`WB_BEAD`), even after
     "continue here" moved the session to another bead. Run `wb-focus <id>` again after a `/clear`.
   - If the session is bound, return `additionalContext`: the bead id, title, the first ~1,500
-    characters of the description, and the acceptance criteria if there are any. Then one sentence:
+    characters of the description, and the acceptance criteria if there are any. Then the idea
+    from the bead's epic (wb-kvx.24.3): the nearest epic among the bead and its ancestors gives its
+    why (left out when the bead is that epic), decisions (design) and the last ~1,500 characters of
+    its notes, labelled as context, not instructions, and how to write back: a decision with `bd
+    update <epic> --design` (the whole field, since it replaces it), an open question with
+    `--append-notes "<today>: …"`. A Claude chat reads them with wb-mcp's `pick_up_idea`. Then one sentence:
     "Before you start work on a different bead (claiming it or setting it in progress), ask the
     user whether to continue in this session or start a fresh one."
   - On `startup` with a bead, the opening prompt already says `bd show`, so this repeats it. That's
@@ -177,7 +182,8 @@ reading the hook JSON on stdin.
     `/exit` and start the next bead from the launcher. Also return `systemMessage: "✓ <short id>
     closed · this session is done"`. A bead with a parent also records `epic` in the binding, and
     both messages carry the epic's close-out (item 5): `bd list --parent <epic> --all` and `bd show
-    <epic>`, about 2s on a big store. If bd can't list the children, the plain close-out stands.
+    <epic>`, about 2s on a big store. Claude's close-out asks first for the write-back to the epic,
+    as at session start. If bd can't list the children, the plain close-out stands.
   - A claim in a session whose binding is `done`: the same ask as a different bead, saying the
     session's bead is closed and recommending start fresh (continuing here when the bead is in
     the binding's `epic`).
