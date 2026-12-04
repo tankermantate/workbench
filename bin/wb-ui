@@ -6,8 +6,9 @@ spaces.tsv (wb-spaces output).
   wb-ui render-spaces TMP      screen 1 lines: index, label, summary
   wb-ui fill-counts TMP        every space's summary, read in parallel, into
                                TMP/counts/<index> (ending, dim, with what `wb-groom status`
-                               says: grooming missed, grooming failed Sat, groomed Sat [· partial] · review,
-                               strategy due); with $FZF_PORT set,
+                               says: grooming missed, grooming failed Sat, groomed Sat
+                               [· partial] · review [· N earlier unreviewed], strategy due);
+                               with $FZF_PORT set,
                                tells fzf to reload as each one lands. Also what
                                `wb-tabs --waiting` says, into TMP/waiting.json, and what
                                `wb-tidy --count` says, into TMP/tidy
@@ -163,6 +164,13 @@ def short_date(iso):
         return iso
 
 
+def earlier(fields):
+    """`N earlier unreviewed` from a review line's `N waiting` (wb-groom status), or ''. Not
+    "waiting": the same row already carries wb-tabs' yellow `N waiting on you`."""
+    n = next((x.split()[0] for x in fields[3:] if x.endswith(" waiting")), "")
+    return f"{n} earlier unreviewed" if n.isdigit() else ""
+
+
 def groomed_note(label):
     """The dim ` · grooming missed Oct 24, see launchd.log · grooming failed Sat, see summary ·
     groomed Sat · review · strategy due`
@@ -175,7 +183,8 @@ def groomed_note(label):
             why = "Claude login expired, log in again" if f[3:4] == ["login"] else ""
             parts.append(f"grooming failed {f[2]}: {why}" if why else f"grooming failed {f[2]}, see summary")
         elif f[0] == "review" and len(f) >= 3:
-            parts.append(f"groomed {f[2]}{' · partial' if 'partial' in f[3:] else ''} · review")
+            parts.append(" · ".join(x for x in (f"groomed {f[2]}", "partial" if "partial" in f[3:] else "",
+                                                "review", earlier(f)) if x))
         elif f[0] == "strategy" and f[1:2] != ["new"]:  # a first plan is an offer, not news
             parts.append("strategy due")
     return f"\033[2m · {' · '.join(parts)}\033[0m" if parts else ""
@@ -188,8 +197,8 @@ def ritual_rows(label, beads=True):
     rows = []
     for f in ritual_status(label):
         if f[0] == "review" and len(f) >= 3:
-            partial = " (partial: not the whole backlog)" if "partial" in f[3:] else ""
-            rows.append(f"review\t-\t{f[1]}\t\t✦ review {DAYS.get(f[2], f[2])}'s grooming{partial}")
+            notes = "; ".join(x for x in ("partial: not the whole backlog" if "partial" in f[3:] else "", earlier(f)) if x)
+            rows.append(f"review\t-\t{f[1]}\t\t✦ review {DAYS.get(f[2], f[2])}'s grooming{f' ({notes})' if notes else ''}")
         elif f[0] == "strategy" and f[1:2] == ["new"]:
             if beads:
                 rows.append(f"strategy\t-\t{plan}\t\t✦ start a plan")

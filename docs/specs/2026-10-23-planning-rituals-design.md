@@ -239,6 +239,9 @@ named there loses its wave (one named nowhere is not judged and keeps it).
   login (the fix is a fresh login on the space's Claude account). A later run supersedes it.
 - A partial run (above) is still to review, flagged: screen 1 says `groomed Sat · partial · review`
   and its row `✦ review Saturday's grooming (partial: not the whole backlog)`.
+- Earlier runs still to review are counted after it: `groomed Sat · review · 4 earlier unreviewed`,
+  and `✦ review Saturday's grooming (4 earlier unreviewed)` (after `partial: …`, with `; `, when
+  both). Not "waiting": the same line carries the open tabs' `N waiting on you`.
 - The work screen gets a row at the top: `✦ review Saturday's grooming` (and `✦ strategy session`
   when due). Choosing it starts Claude in the space with `prompts/review.txt` and the run directory.
   When `wb-groom strategy` can't make the plan directory, the launcher shows its reason, waits for
