@@ -523,7 +523,7 @@ _wb_autolaunch_blockers() {
 _wb_first_prompt() {
   emulate -L zsh
   add-zsh-hook -d precmd _wb_first_prompt
-  _wb_autolaunch_blockers && { _wb_restore_claimed || { _wb_restore_offer; launch } }
+  _wb_autolaunch_blockers && { _wb_restore_claimed || _wb_open_claimed || { _wb_restore_offer; launch } }
 }
 
 # After a restart, offers to bring back the sessions that were open before it.
@@ -555,6 +555,18 @@ _wb_restore_claimed() {
   cd -- ${line%%$'\t'*} || return 1
   (( $+functions[update_terminal_cwd] )) && update_terminal_cwd
   $WORKBENCH_HOME/bin/wb-restore exec ${line#*$'\t'}
+  return 0
+}
+# A tab wb-open opened takes the bead it queued and starts a session on it, through the
+# same launch <bead-id> a person would type. Returns 1, so the launcher starts, when none is queued.
+_wb_open_claimed() {
+  emulate -L zsh
+  local id
+  # glob first: no python at every new tab while the queue is empty
+  local -a queued=(${WB_OPEN_DIR:-$HOME/.local/state/workbench/open}/queue/*.json(N[1]))
+  (( $#queued )) || return 1
+  id=$($WORKBENCH_HOME/bin/wb-open claim 2>/dev/null) || return 1
+  launch $id
   return 0
 }
 if (( ! ${+_WB_HOOK_ARMED} )); then

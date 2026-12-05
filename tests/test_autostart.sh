@@ -6,6 +6,7 @@ printf '[launcher]\nterminals = ["WezTerm"]\n[[space]]\nname = "X"\nroot = "%s"\
 export WORKBENCH_CONFIG="$T/spaces.toml"
 # never the real snapshots: an offer to restore from them would answer every pty test
 export WB_RESTORE_DIR="$T/restore"
+export WB_OPEN_DIR="$T/open"   # nor the real wb-open queue
 # blockers [env assignments…]: guard names from a non-interactive zsh in $T/plain
 blockers() { (cd "$T/plain" && env -u CLAUDECODE -u WORKBENCH_NO_LAUNCH TERM_PROGRAM=Apple_Terminal SHLVL=0 "$@" \
   zsh -f -c "source '$REPO/shell/workbench.zsh'; _wb_autolaunch_blockers; print -l -- \$reply"); }
@@ -27,7 +28,7 @@ assert_not_contains "inside a git repo passes: Cmd-T tabs open in the worktree" 
 # True positive in a real pty: first prompt runs launch once (stubbed).
 cat > "$T/zdot/.zshrc" <<EOF
 source '$REPO/shell/workbench.zsh'
-launch() { print LAUNCHED-STUB }
+launch() { print LAUNCHED-STUB\${1:+-\$1} }
 EOF
 # pty DIR LINE…: a new interactive zsh in DIR, typing each LINE then exit. zsh
 # throws away anything typed before its first prompt, so each line waits a second.
@@ -56,6 +57,13 @@ assert_contains "the tab is left in the session's folder" "$out" "PWD-IS-$T/resu
 [ -e "$T/restore/queue/1-000.json" ] && bad "the entry was claimed" || ok "the entry was claimed"
 out="$(pty "$T/plain")"
 assert_contains "with the queue empty, the next tab launches as usual" "$out" "LAUNCHED-STUB"
+
+# A tab wb-open opened: its first prompt runs launch <bead-id> on the queued bead.
+mkdir -p "$T/open/queue"; echo '{"bead": "acme-a2"}' > "$T/open/queue/1-acme-a2.json"
+out="$(pty "$T/plain")"
+assert_contains "a bead wb-open queued is launched in the new tab" "$out" "LAUNCHED-STUB-acme-a2"
+[ -e "$T/open/queue/1-acme-a2.json" ] && bad "the bead was claimed" || ok "the bead was claimed"
+assert_eq "the next tab launches as usual" "$(pty "$T/plain" | tr -d '\r' | grep -c 'LAUNCHED-STUB$')" "1"
 
 # After a restart, the first tab's launcher offers to bring the sessions back, once.
 rm -rf "$T/restore"; mkdir -p "$T/restore/snapshots"

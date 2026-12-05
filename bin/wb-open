@@ -1,0 +1,174 @@
+#!/usr/bin/env python3
+"""wb-open — a new Terminal tab already in a session on a bead.
+
+  wb-open <bead-id>   check the bead (an unknown or closed one refuses here, before any tab
+                      opens), queue it and open a new Terminal tab; that tab's launcher claims
+                      it and runs `launch <bead-id>`. The session you ask from is untouched.
+  wb-open claim       (the launcher, at a new tab's first prompt) take the oldest queued bead:
+                      prints its id; exit 1 when there is none
+
+A session runs it when you say "open <bead-id>"; `! wb-open <bead-id>` types it yourself. Not a
+link: inside a Claude Code session only http(s) links open on option-click (spike: wb-alz.2).
+The tab comes from System Events pressing Cmd-T in Terminal (Terminal's own scripting makes only
+windows), so Terminal needs Accessibility permission, once.
+
+WB_OPEN_DIR (default ~/.local/state/workbench/open) holds queue/. WB_OSASCRIPT replaces osascript.
+WORKBENCH_DRY_RUN checks the bead, then prints instead of queueing or opening.
+Spec: docs/specs/2026-10-16-launcher-design.md ("Opening a bead in a new tab")
+"""
+import json
+import os
+import shutil
+import subprocess
+import sys
+import tempfile
+import time
+
+HERE = os.path.dirname(os.path.realpath(__file__))  # realpath: install.sh links bin/ elsewhere
+OSASCRIPT = os.environ.get("WB_OSASCRIPT", "osascript")
+CLAIM_WINDOW = 60  # seconds: a tab that never came must not hand its bead to a later tab by surprise
+OPEN_TIMEOUT = 60  # the first run waits on macOS's permission dialogs
+# Terminal has no scripting verb for a tab: activate it, wait until it is frontmost (the keystroke
+# goes to whatever is), then Cmd-T. With no window to add a tab to, a window is the best there is.
+OPEN_SCRIPT = """on run argv
+  tell application "Terminal"
+    activate
+    if (count of windows) is 0 then
+      do script ""
+      return "window"
+    end if
+  end tell
+  tell application "System Events"
+    repeat 20 times
+      if frontmost of process "Terminal" then exit repeat
+      delay 0.1
+    end repeat
+    if not (frontmost of process "Terminal") then error "Terminal didn't come to the front"
+    keystroke "t" using command down
+  end tell
+  return "tab"
+end run"""
+
+
+def queue_dir():
+    return os.path.join(os.environ.get("WB_OPEN_DIR") or os.path.expanduser("~/.local/state/workbench/open"),
+                        "queue")
+
+
+def fail(message, rc=1):
+    print(f"wb-open: {message}", file=sys.stderr)
+    return rc
+
+
+def check_bead(bead):
+    """None when the bead is one launch will start; else the exit code, having said why."""
+    with tempfile.TemporaryDirectory(prefix="wb-open.") as tmp:
+        tsv = os.path.join(tmp, "spaces.tsv")
+        with open(tsv, "w") as f:
+            if subprocess.run([os.path.join(HERE, "wb-spaces")], stdout=f).returncode:
+                return 1  # it said why
+        p = subprocess.run([os.path.join(HERE, "wb-backlog"), "locate", tsv, bead],
+                           stdout=subprocess.PIPE, text=True)
+    if p.returncode:
+        return p.returncode  # it said why: no such bead, two spaces with it, a short id
+    fields = p.stdout.strip().split("\t")
+    if len(fields) < 2:
+        return fail(f"couldn't place {bead} in a space.")
+    if fields[1] == "closed":
+        return fail(f"{bead} is closed; nothing to open. Reopen it with: bd reopen {bead}")
+    return None
+
+
+def open_tab(bead):
+    if os.environ.get("TERM_PROGRAM") != "Apple_Terminal":
+        return fail("only Apple Terminal is supported (it opens the tab with Cmd-T); "
+                    f"in a new tab, run: launch {bead}")
+    if os.environ.get("WORKBENCH_NO_LAUNCH"):
+        # set in the shell's setup, it's in this environment and the new tab's alike: no launcher there to take the bead
+        return fail(f"WORKBENCH_NO_LAUNCH is set, so a new tab wouldn't start the session; "
+                    f"in a new tab, run: launch {bead}")
+    if not shutil.which(OSASCRIPT):
+        return fail(f"can't find osascript ({OSASCRIPT}), so no way to ask Terminal for a tab; "
+                    f"in a new tab, run: launch {bead}")
+    rc = check_bead(bead)
+    if rc is not None:
+        return rc
+    if os.environ.get("WORKBENCH_DRY_RUN"):
+        print(f"DRY-RUN: would open a new Terminal tab on {bead}")
+        return 0
+    q = queue_dir()
+    os.makedirs(q, exist_ok=True)
+    ticket = os.path.join(q, f"{time.time_ns()}-{bead}.json")
+    with open(ticket + ".part", "w") as f:
+        json.dump({"bead": bead, "queued": time.time()}, f)
+    os.replace(ticket + ".part", ticket)
+    try:
+        p = subprocess.run([OSASCRIPT, "-e", OPEN_SCRIPT], capture_output=True, text=True, timeout=OPEN_TIMEOUT)
+        err = p.stderr.strip() if p.returncode else None
+    except (OSError, subprocess.SubprocessError) as e:
+        err = str(e)
+    if err is not None:
+        try:
+            os.remove(ticket)  # no tab is coming for it
+        except OSError:
+            pass
+        if "-1743" in err or "Not authorized" in err:
+            return fail("Terminal isn't allowed to control System Events. Allow it in System Settings > "
+                        "Privacy & Security > Automation (Terminal > System Events), then run wb-open again.")
+        if "1002" in err or "-25211" in err or "-1719" in err or "assistive" in err or "not allowed to send keystrokes" in err:
+            return fail("Terminal isn't allowed to press Cmd-T for you. Turn Terminal on in System Settings > "
+                        "Privacy & Security > Accessibility, then run wb-open again.")
+        return fail(f"couldn't open a new tab: {err}")
+    try:
+        os.utime(ticket)  # the claim window starts now, not before a permission dialog that took a while
+    except OSError:
+        pass  # a tab already took it
+    if p.stdout.strip() == "window":
+        print(f"no Terminal window was open, so a new window opens on {bead}.")
+    else:
+        print(f"opening a new Terminal tab on {bead}; it starts the session there.")
+    return 0
+
+
+def claim():
+    q = queue_dir()
+    for name in sorted(os.listdir(q)) if os.path.isdir(q) else []:
+        if not name.endswith(".json"):
+            continue
+        src = os.path.join(q, name)
+        mine = src + f".claimed-{os.getpid()}"
+        try:
+            stale = os.path.getmtime(src) < time.time() - CLAIM_WINDOW
+            os.rename(src, mine)  # atomic: of two tabs starting together, one wins
+        except OSError:
+            continue  # another tab took it
+        try:
+            with open(mine) as f:
+                bead = json.load(f).get("bead")
+        except (OSError, ValueError, AttributeError):
+            bead = None
+        finally:
+            try:
+                os.remove(mine)
+            except OSError:
+                pass
+        if stale or not isinstance(bead, str) or not bead:
+            continue
+        print(bead)
+        return 0
+    return 1
+
+
+def main(argv):
+    if argv[:1] in (["-h"], ["--help"]):
+        print(__doc__.strip())
+        return 0
+    if argv == ["claim"]:
+        return claim()
+    if len(argv) != 1 or argv[0].startswith("-"):
+        return fail("usage: wb-open <bead-id> (see wb-open --help)", 2)
+    return open_tab(argv[0])
+
+
+if __name__ == "__main__":
+    sys.exit(main(sys.argv[1:]))

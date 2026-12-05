@@ -4,6 +4,12 @@ What changed for you in each workbench release. Update with `wb-update`.
 
 ## Unreleased
 
+- `wb-open <bead-id>` opens a new Terminal tab already in a session on that bead, and leaves
+  the session you're in alone. Say "open acme-a2" to a session and it runs it. `launch <bead-id>`
+  starts a session on a bead straight away, with no screens. Both refuse an unknown or closed bead
+  before anything opens. Not a clickable link: inside Claude Code, option-click opens only web
+  links.
+
 - Carry an idea between a Claude Desktop chat and Claude Code. Its thinking lives in its epic:
   why, decisions, open questions. A chat picks it up (`pick_up_idea`, with what Claude Code
   shipped since) and records what changed before it ends (`write_back_idea`: decisions and
