@@ -153,6 +153,14 @@ Changed:
   with one line, `end-session: kept <folder>: <why>`. The local checks (uncommitted, the bead) come
   before any fetch or `gh` call, since most exits are mid-work. It prints no progress lines (only the verdict
   and a stash note), and can't be combined with `--force`.
+- **A live session keeps it** (wb-0im). Without `--force`, `end-session` refuses while a Claude
+  session is open in the worktree (`lib/wb_live.py sessions-in`, the same test `wb-tidy` uses: `ps` and
+  Claude's `sessions/<pid>.json`), saying the launcher removes it when that session ends. Removing
+  the folder under a running session (Claude running `end-session` on its own worktree, or a second
+  tab on the same worktree exiting) left that tab, and every tab Terminal opened from it, in a
+  deleted folder, where each bash helper printed `getcwd` errors. When it can't tell (`ps` fails, or a
+  live `claude` has no pid file in a known config dir) it refuses too, and `--force` overrides. The
+  launcher, for its part, moves to `~` when it starts in a folder that no longer exists.
 
 ## Configuration
 
@@ -223,6 +231,7 @@ before_end = 'test -f ~/.local/state/acme-predeploy/$WB_SHA || { echo "predeploy
 | Ctrl-C during `new-session` from the launcher | the launcher's existing message (half-made worktree, `git worktree list`) |
 | `before_end` fails | `end-session` refuses; worktree kept |
 | `end-session` can't read the config | refuses with the reason; `--force` overrides |
+| `end-session` while a Claude session is open in the worktree, or can't tell | refuses; worktree kept; `--force` overrides |
 | `end-session` on a worktree no space claims | refuses; `--no-space` (or `--force`) goes ahead and says on stderr that no `before_end` ran |
 | `end-session` finds no bead, or can't write its note | a line saying so; the session still ends |
 
