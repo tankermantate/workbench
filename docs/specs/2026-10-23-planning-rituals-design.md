@@ -223,6 +223,10 @@ named there loses its wave (one named nowhere is not judged and keeps it).
 
 ## Review (in the launcher)
 
+- Since wb-4j1.1 screen 1 says these as PLANNING rows in plain words (`✦ Review Saturday's grooming
+  of Acme (partial; 4 earlier not reviewed yet)`, `✦ Acme is due a strategy session`, `✦ Grooming of
+  Acme didn't run on Oct 24: see launchd.log`, `✦ Grooming of Acme failed on Saturday: see its
+  summary`), from `wb-ui`'s `ritual_lines`; the wording below is the original's.
 - Screen 1 adds to the space's line: `groomed Sat · review` while a run is unreviewed, and
   `strategy due` once goals are 30+ days old. (Both dim, after the counts.) Before both,
   `grooming missed Oct 24, see launchd.log` when a Saturday run left no run dir, so no summary
@@ -292,7 +296,7 @@ work screen gets a place for critical work that isn't bounded by the three picks
 - **The picks hold at most one fresh claim**, so the other two come from NOW and the ranking: in a
   space with many claims, the sprint grooming set still reaches start-here (*my call*; this changes
   wb-7vd.5's resume-first rule).
-- Screen 1 adds `! 3 need attention` to the space's line when any are flagged, so it shows before
+- Screen 1 counts them under TO DECIDE (wb-4j1.1; it was `! 3 need attention` on the space's line) when any are flagged, so it shows before
   the space is opened.
 
 ## Strategy (monthly, with the user)

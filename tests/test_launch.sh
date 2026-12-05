@@ -28,6 +28,7 @@ for s in Acme Att Blk Dfr Dot Fab Ice; do
   mkdir -p "$T/plans/$s"; printf 'date: %s\n' "$(date +%Y-%m-%d)" > "$T/plans/$s/goals.md"; : > "$T/plans/$s/protected.md"
 done
 L() { (cd "$T/start" && zsh -f -c "source '$REPO/shell/workbench.zsh'; launch; print \"AFTER rc=\$? PWD=\$PWD\"" 2>&1); }
+plain() { printf '%s\n' "$1" | sed $'s/\e\\[[0-9;]*m//g' | tr -s ' '; }   # colour codes out, runs of spaces as one
 
 # wb-ui render-work: sections and kinds
 printf 'Acme\t-\t%s\ttrue\t1\tx\tacme\t-\t-\t0\n' "$T/acme" > "$T/start/spaces.tsv"
@@ -185,7 +186,7 @@ assert_contains "render-work: every attention bead still sits in its section" "$
 
 # fallback menu: Acme, then the first bead (item 2; item 1 is ✦ something new)
 out="$(printf '1\n2\n' | WB_NO_FZF=1 L)"
-assert_contains "menu screen 1 shows counts" "$out" "NOW 2 · NEXT 1 · claimed 1"
+assert_contains "menu screen 1 shows counts" "$(plain "$out")" "1) Acme — — 2 1 1"
 assert_contains "menu: fzf hint shown" "$out" "brew install fzf"
 assert_eq "menu: bead goes through new-session" "$(tail -1 "$T/ns.log")" "acme-a2 --space acme --no-launch"
 assert_contains "menu: launches in the worktree" "$out" "DRY-RUN: cd $T/wt/proj && env CLAUDE_CONFIG_DIR=$T/cfg WB_SPACE_ROOT="
@@ -226,11 +227,12 @@ assert_not_contains "render-work: a fresh plan has no strategy row" "$out" "✦ 
 assert_eq "filter-work keeps the ritual rows with no query" "$("$REPO/bin/wb-ui" filter-work "$T/start" 1 '' | sed -n 2p | cut -f1)" "review"
 assert_not_contains "filter-work: a search shows only matches" "$("$REPO/bin/wb-ui" filter-work "$T/start" 1 'wave')" "✦ review"
 "$REPO/bin/wb-ui" fill-counts "$T/start"; "$REPO/bin/wb-ui" render-spaces "$T/start" > "$T/screen1"
-assert_contains "screen 1: groomed Sat · review, dim, after the counts" "$(cat "$T/screen1")" $'NOW 2 · NEXT 1 · claimed 1\e[2m · groomed Sat · review\e[0m'
+assert_eq "screen 1: a run to review is a Planning row" "$(cat "$T/start/counts/1.rituals")" "Review Saturday's grooming of Acme"
+assert_contains "screen 1: ... under PLANNING, keyed to the space" "$(cat "$T/screen1")" "1	✦ Review Saturday's grooming of Acme"
 # wb-uch: earlier runs still to review are counted on both screens (not "waiting": that's wb-tabs')
 mkdir -p "$T/groom/Acme/20261003-0600" "$T/groom/Acme/20261010-0600"
 "$REPO/bin/wb-ui" fill-counts "$T/start"; "$REPO/bin/wb-ui" render-spaces "$T/start" > "$T/screen1"
-assert_contains "screen 1: earlier unreviewed runs are counted" "$(cat "$T/screen1")" $'\e[2m · groomed Sat · review · 2 earlier unreviewed\e[0m'
+assert_eq "screen 1: earlier unreviewed runs are counted" "$(cat "$T/start/counts/1.rituals")" "Review Saturday's grooming of Acme (2 earlier not reviewed yet)"
 assert_eq "render-work: ... and on the review row" "$("$REPO/bin/wb-ui" render-work "$T/start" 1 | sed -n 2p | cut -f5)" \
   "✦ review Saturday's grooming (2 earlier unreviewed)"
 printf 'x\n' > "$T/groom/Acme/20261017-0600/partial"
@@ -240,7 +242,7 @@ rm -rf "$T/groom/Acme/20261003-0600" "$T/groom/Acme/20261010-0600" "$T/groom/Acm
 # a partial run (the judge did not show it read the whole backlog) says so on both screens
 printf 'the judge did not confirm it read the whole backlog\n' > "$T/groom/Acme/20261017-0600/partial"
 "$REPO/bin/wb-ui" fill-counts "$T/start"; "$REPO/bin/wb-ui" render-spaces "$T/start" > "$T/screen1"
-assert_contains "screen 1: a partial run says so" "$(cat "$T/screen1")" $'\e[2m · groomed Sat · partial · review\e[0m'
+assert_eq "screen 1: a partial run says so" "$(cat "$T/start/counts/1.rituals")" "Review Saturday's grooming of Acme (partial)"
 assert_eq "render-work: ... and so does its review row" "$("$REPO/bin/wb-ui" render-work "$T/start" 1 | sed -n 2p | cut -f5)" \
   "✦ review Saturday's grooming (partial: not the whole backlog)"
 rm "$T/groom/Acme/20261017-0600/partial"
@@ -248,36 +250,38 @@ printf 'date: 2020-01-01\n' > "$T/plans/Acme/goals.md"
 out="$("$REPO/bin/wb-ui" render-work "$T/start" 1)"
 assert_eq "render-work: a due plan adds the strategy row after review" "$(printf '%s\n' "$out" | sed -n 3p | cut -f1,2,5)" "strategy	-	✦ strategy session"
 "$REPO/bin/wb-ui" fill-counts "$T/start"; "$REPO/bin/wb-ui" render-spaces "$T/start" > "$T/screen1"
-assert_contains "screen 1: both, in order" "$(cat "$T/screen1")" $'\e[2m · groomed Sat · review · strategy due\e[0m'
+assert_eq "screen 1: both, in order" "$(cat "$T/start/counts/1.rituals")" "Review Saturday's grooming of Acme
+Acme is due a strategy session"
 # a Saturday run that left no run dir (it failed early, or never started) shows on screen 1
 mkdir -p "$T/agents"; : > "$T/agents/workbench.groom.plist"
 WB_TODAY=2026-10-25 WB_LAUNCH_AGENTS_DIR="$T/agents" "$REPO/bin/wb-ui" fill-counts "$T/start"
 "$REPO/bin/wb-ui" render-spaces "$T/start" > "$T/screen1"
-assert_contains "screen 1: a missed run comes first and points at the log" "$(cat "$T/screen1")" \
-  $'\e[2m · grooming missed Oct 24, see launchd.log · groomed Sat · review · strategy due\e[0m'
+assert_eq "screen 1: a missed run comes first and points at the log" "$(head -1 "$T/start/counts/1.rituals")" \
+  "Grooming of Acme didn't run on Oct 24: see launchd.log"
 # a newest run that failed (nothing applied) says so instead of review, and names an expired login
 mkdir -p "$T/groom/Acme/20261024-0600"; printf 'the judge failed (exit 1)\n' > "$T/groom/Acme/20261024-0600/summary.md"
 : > "$T/groom/Acme/20261017-0600/reviewed"
 WB_TODAY=2026-10-25 WB_LAUNCH_AGENTS_DIR="$T/agents" "$REPO/bin/wb-ui" fill-counts "$T/start"
 "$REPO/bin/wb-ui" render-spaces "$T/start" > "$T/screen1"
-assert_contains "screen 1: a failed run says so and points at its summary" "$(cat "$T/screen1")" \
-  $'\e[2m · grooming failed Sat, see summary · strategy due\e[0m'
+assert_eq "screen 1: a failed run says so and points at its summary" "$(cat "$T/start/counts/1.rituals")" \
+  "Grooming of Acme failed on Saturday: see its summary
+Acme is due a strategy session"
 assert_not_contains "render-work: no review row for a failed run" "$("$REPO/bin/wb-ui" render-work "$T/start" 1)" "✦ review"
 printf '{"is_error":true,"result":"Failed to authenticate: OAuth session expired"}' > "$T/groom/Acme/20261024-0600/judge.json"
 "$REPO/bin/wb-ui" fill-counts "$T/start"; "$REPO/bin/wb-ui" render-spaces "$T/start" > "$T/screen1"
-assert_contains "screen 1: an expired login says what to do" "$(cat "$T/screen1")" \
-  $'\e[2m · grooming failed Sat: Claude login expired, log in again · strategy due\e[0m'
+assert_contains "screen 1: an expired login says what to do" "$(cat "$T/start/counts/1.rituals")" \
+  "Grooming of Acme failed on Saturday: Claude's login expired, log in again"
 rm -rf "$T/groom/Acme/20261024-0600" "$T/groom/Acme/20261017-0600/reviewed"
 # a status that fails or hangs never fails the screen
 mkdir -p "$T/ui2/bin" "$T/ui2/lib"; cp "$REPO/bin/wb-ui" "$REPO/bin/wb-backlog" "$T/ui2/bin/"; cp "$REPO/lib/"*.py "$T/ui2/lib/"
 printf '#!/bin/sh\nsleep 30\n' > "$T/ui2/bin/wb-groom"; chmod +x "$T/ui2/bin/wb-groom"
 rm -rf "$T/start/counts"; s0=$SECONDS; "$T/ui2/bin/wb-ui" fill-counts "$T/start"
-assert_contains "a hung wb-groom status adds nothing and the counts still land" "$(cat "$T/start/counts/1")" "NOW 2 · NEXT 1 · claimed 1"
-assert_not_contains "... and says nothing about grooming" "$(cat "$T/start/counts/1")" "groomed"
+assert_contains "a hung wb-groom status adds nothing and the counts still land" "$(cat "$T/start/counts/1")" "ok	0	2	1	1"
+assert_eq "... and says nothing about grooming" "$(cat "$T/start/counts/1.rituals")" ""
 if (( SECONDS - s0 < 20 )); then ok "... within a short timeout"; else bad "hung status was waited for"; fi
 printf '#!/bin/sh\nexit 3\n' > "$T/ui2/bin/wb-groom"
 rm -rf "$T/start/counts"; "$T/ui2/bin/wb-ui" fill-counts "$T/start"
-assert_not_contains "a failing wb-groom status adds nothing" "$(cat "$T/start/counts/1")" "groomed"
+assert_eq "a failing wb-groom status adds nothing" "$(cat "$T/start/counts/1.rituals")" ""
 
 # choosing them in the menu: Claude starts in the space with the prompt, run and plan filled in
 FIRST_REVIEW="$(head -1 "$REPO/prompts/review.txt" | sed 's/{space}/Acme/; s/{run}.*//')"
@@ -309,11 +313,11 @@ assert_contains "strategy fails: q then leaves a shell where it was" "$out" "AFT
 rm -rf "$T/groom" "$T/plans" "$T/blocker"
 
 # test-pick path (stands in for fzf)
-out="$(WB_TEST_PICK_SPACE='Side › beta' WB_TEST_PICK_WORK='First by priority' L)"
+out="$(WB_TEST_PICK_SPACE='beta' WB_TEST_PICK_WORK='First by priority' L)"
 assert_contains "pick: plain space bead" "$out" "Work on bead bee-2 in beta."
 assert_contains "pick: plain space has no config dir" "$out" "env -u CLAUDE_CONFIG_DIR WB_SPACE_ROOT="
 assert_contains "pick: lands in the project" "$out" "AFTER rc=0 PWD=$T/side/beta"
-out="$(WB_TEST_PICK_SPACE='Side › gamma' WB_TEST_PICK_WORK='something new' L)"
+out="$(WB_TEST_PICK_SPACE='gamma' WB_TEST_PICK_WORK='something new' L)"
 assert_contains "pick: no-store space still offers something new" "$out" "start something new in gamma"
 
 # the more row (wb-kvx.24.1): screen 1 ends with ✦ more…, a submenu of workbench-wide commands;
@@ -321,8 +325,8 @@ assert_contains "pick: no-store space still offers something new" "$out" "start 
 export WB_PS="$REPO/tests/fake/fake-ps" FAKE_PS_OUT="$T/ps.out" FAKE_PS_LOG="$T/ps.log"
 printf '  901     1 ttys901  -zsh\n' > "$FAKE_PS_OUT"; : > "$FAKE_PS_LOG"
 out="$(printf 'q\n' | WB_NO_FZF=1 L)"
-assert_contains "more row: in the numbered menu, after the three spaces" "$out" "4) ✦ more…"
-assert_not_contains "more row: open tabs is not on screen 1" "$out" "open tabs"
+assert_contains "more row: in the numbered menu, after the three spaces" "$out" "4) ✦ more:"
+assert_not_contains "more row: the open tabs command is not on screen 1" "$out" "✦ open tabs"
 out="$(printf '4\nq\nq\n' | WB_NO_FZF=1 L)"
 assert_eq "more: its commands, in order" "$(printf '%s\n' "$out" | grep -E '^ +[0-9]+\) ' | sed -n '5,11p' | sed 's/^ *[0-9]*) //; s/  .*//')" \
   "+ new space
@@ -335,12 +339,12 @@ assert_eq "more: its commands, in order" "$(printf '%s\n' "$out" | grep -E '^ +[
 out="$(printf '4\nx\nq\nq\n' | WB_NO_FZF=1 L)"
 assert_contains "more: q means back there, and the hint says so" "$out" "r, or q = back"
 assert_contains "screen 1: q still means a shell" "$(printf 'x\nq\n' | WB_NO_FZF=1 L)" "r, or q = shell"
-assert_eq "more: q goes back to screen 1, not a shell" "$(printf '%s\n' "$out" | grep -c '✦ more…')" "2"
+assert_eq "more: q goes back to screen 1, not a shell" "$(printf '%s\n' "$out" | grep -c '✦ more:')" "2"
 out="$(printf '4\n2\n\n7\n1\n1\n' | WB_NO_FZF=1 L)"
 assert_contains "open tabs: choosing it shows the tabs view" "$out" "plain shell"
 assert_contains "open tabs: it waits before going back" "$out" "Press Enter to go back"
 assert_eq "open tabs: back on the submenu" "$(printf '%s\n' "$out" | grep -c '← back')" "2"
-assert_eq "← back: on screen 1" "$(printf '%s\n' "$out" | grep -c '✦ more…')" "2"
+assert_eq "← back: on screen 1" "$(printf '%s\n' "$out" | grep -c '✦ more:')" "2"
 assert_contains "← back: a session still starts afterwards" "$out" "DRY-RUN"
 out="$(printf '4\n2\n\nq\nq\n' | WB_NO_FZF=1 FAKE_PS_RC=1 L)"
 assert_contains "open tabs: a failed view says why" "$out" "wb-tabs: can't read the process table"
@@ -382,7 +386,7 @@ EOF
 chmod +x "$T/ns-bd"; cp "$WORKBENCH_CONFIG" "$T/ns-spaces.toml"
 L5() { (cd "$T/start" && WORKBENCH_HOME="$T/ui5" WORKBENCH_CONFIG="$T/ns-spaces.toml" WB_BD="$T/ns-bd" \
   WB_NEW_SPACE_PARENT="$T/ns-dev" GIT_AUTHOR_NAME=t GIT_AUTHOR_EMAIL=t@example.com GIT_COMMITTER_NAME=t \
-  GIT_COMMITTER_EMAIL=t@example.com WB_NO_FZF=1 WB_TEST_PICK_SPACE='✦ more…' WB_TEST_PICK_MORE='new space' \
+  GIT_COMMITTER_EMAIL=t@example.com WB_NO_FZF=1 WB_TEST_PICK_SPACE='✦ more:' WB_TEST_PICK_MORE='new space' \
   zsh -f -c "source '$T/ui5/shell/workbench.zsh'; launch; print \"AFTER rc=\$? PWD=\$PWD\"" 2>&1); }
 : > "$FAKE_NS_LOG"
 out="$(printf '\nGadget\n\n\n' | L5)"
@@ -400,7 +404,7 @@ assert_not_contains "new space declined: no session" "$out" "DRY-RUN"
 assert_contains "new space declined: back to the submenu, then out on EOF" "$out" "AFTER rc=0 PWD=$T/start"
 [ ! -e "$T/ns-dev/Gadget2" ] && ok "new space declined: nothing made" || bad "new space declined: folder made"
 
-out="$(WB_NO_FZF=1 WB_TEST_PICK_SPACE='✦ more…' WB_TEST_PICK_MORE='health check' L4 </dev/null)"
+out="$(WB_NO_FZF=1 WB_TEST_PICK_SPACE='✦ more:' WB_TEST_PICK_MORE='health check' L4 </dev/null)"
 assert_contains "more: test picks choose the row" "$out" "ran wb-doctor"
 assert_contains "more: ... once each, then EOF leaves a shell" "$out" "AFTER rc=0 PWD=$T/start"
 # with fzf (wb-1nk): the view is a list. A fake fzf, as the real one is driven: screen 1 chooses the
@@ -409,7 +413,7 @@ mkdir -p "$T/pickbin"
 cat > "$T/pickbin/fzf" <<EOF
 #!/bin/bash
 case " \$* " in
-  *"--prompt=Space"*) [ -e "$T/picked" ] && exit 130; : > "$T/picked"; grep '✦ more…'; exit ;;
+  *"--prompt=Which space"*) [ -e "$T/picked" ] && exit 130; : > "$T/picked"; grep '✦ more:'; exit ;;
   *"--prompt=More"*) [ -e "$T/more-picked" ] && exit 130; : > "$T/more-picked"; grep 'open tabs'; exit ;;
   *"--prompt=Tabs"*) ;;
   *) exit 130 ;;
@@ -477,21 +481,21 @@ chmod +x "$T/ui3/bin/wb-tabs"
 rm -rf "$T/start3"; mkdir -p "$T/start3"; "$REPO/bin/wb-spaces" > "$T/start3/spaces.tsv"
 # a read that must land gets room: under a full run the 3s default can lapse (wb-38q)
 WB_STATUS_TIMEOUT=60 "$T/ui3/bin/wb-ui" fill-counts "$T/start3"; S1=$("$T/ui3/bin/wb-ui" render-spaces "$T/start3")
-assert_contains "waiting count: yellow, first on its space's row" "$(grep Acme <<<"$S1")" $'\t\e[33m2 waiting on you\e[0m · '
-assert_not_contains "waiting count: not on another space's row" "$(grep -v 'Acme\|more…' <<<"$S1")" "waiting on you"
-assert_contains "waiting count: the total on the more row" "$(grep 'more…' <<<"$S1")" $'\e[33m3 waiting on you\e[0m'
-assert_contains "waiting count: and on open tabs, inside" "$(grep 'open tabs' <<<"$("$T/ui3/bin/wb-ui" render-more "$T/start3")")" $'\e[33m3 waiting on you\e[0m'
+assert_contains "waiting count: yellow, first on its space's row" "$(grep Acme <<<"$S1")" $'\t\e[33m2 tabs\e[0m '
+assert_not_contains "waiting count: not on another space's row" "$(grep -v 'Acme\|more:' <<<"$S1")" "tabs"
+assert_contains "waiting count: the total on the more row" "$(grep 'more:' <<<"$S1")" $'\e[33m3 tabs waiting for you\e[0m'
+assert_contains "waiting count: and on open tabs, inside" "$(grep 'open tabs' <<<"$("$T/ui3/bin/wb-ui" render-more "$T/start3")")" $'\e[33m3 tabs waiting for you\e[0m'
 rm -rf "$T/start3/counts" "$T/start3/waiting.json"
 "$T/ui3/bin/wb-ui" render-spaces "$T/start3" > "$T/screen3"; RC=$?
 assert_eq "waiting count: not read yet, the screen still draws" "$RC" 0
-assert_not_contains "waiting count: not read yet, none shown" "$(cat "$T/screen3")" "waiting on you"
+assert_not_contains "waiting count: not read yet, none shown" "$(cat "$T/screen3")" "waiting for you"
 WB_STATUS_TIMEOUT=60 "$T/ui3/bin/wb-ui" fill-counts "$T/start3"   # a good read first: a failed one must not leave it showing
 FAKE_TABS_RC=1 "$T/ui3/bin/wb-ui" fill-counts "$T/start3"
-assert_not_contains "waiting count: a failing wb-tabs adds nothing" "$("$T/ui3/bin/wb-ui" render-spaces "$T/start3")" "waiting on you"
-assert_contains "waiting count: a failing wb-tabs leaves the other counts" "$("$T/ui3/bin/wb-ui" render-spaces "$T/start3")" "NOW"
+assert_not_contains "waiting count: a failing wb-tabs adds nothing" "$("$T/ui3/bin/wb-ui" render-spaces "$T/start3")" "waiting for you"
+assert_contains "waiting count: a failing wb-tabs leaves the other counts" "$(plain "$("$T/ui3/bin/wb-ui" render-spaces "$T/start3")")" $'Acme \t— — 2 1 1'
 rm -rf "$T/start3/counts"; s0=$SECONDS; FAKE_TABS_SLEEP=30 "$T/ui3/bin/wb-ui" fill-counts "$T/start3"
 assert_eq "waiting count: a hung wb-tabs can't hold the screen" "$(( SECONDS - s0 < 10 ))" 1
-assert_not_contains "waiting count: a hung wb-tabs adds nothing" "$("$T/ui3/bin/wb-ui" render-spaces "$T/start3")" "waiting on you"
+assert_not_contains "waiting count: a hung wb-tabs adds nothing" "$("$T/ui3/bin/wb-ui" render-spaces "$T/start3")" "waiting for you"
 
 # the tidy row (wb-kvx.22): worktrees whose PR merged after their session left. wb-tidy --count
 # runs with the other counts; the row shows only when some are finished, and runs wb-tidy when chosen
@@ -521,6 +525,52 @@ assert_contains "tidy row: q then leaves a shell" "$out" "AFTER rc=0 PWD=$T/star
 out="$(printf 'q\n' | FAKE_TIDY_COUNT=0 WB_NO_FZF=1 L)"
 assert_not_contains "tidy row: none finished, not in the menu" "$out" "tidy?"
 export WB_TIDY=$OLD_TIDY
+
+# screen 1 in plain words (wb-4j1.1): headed columns, groups under one heading, spaces with no
+# task list together at the end, grooming news in a Planning group, a plain more row
+mkdir -p "$T/pw"; mkstore "$T/pw-plain"; cp "$REPO/tests/fixtures/plain.json" "$T/pw-plain/.beads/fake.json"
+{ printf 'Acme\t-\t%s\ttrue\t1\tx\tacme\t-\t-\t0\n' "$T/acme"
+  printf 'beta\tSide\t%s\tif-present\t1\tx\tbeta\t-\t-\t0\n' "$T/pw-plain"
+  printf 'gamma\tSide\t%s\tif-present\t1\tx\tgamma\t-\t-\t0\n' "$T/side/gamma"
+  printf 'Notes\t-\t%s\tfalse\t1\tx\tnotes\t-\t-\t0\n' "$T/side/gamma"; } > "$T/pw/spaces.tsv"
+echo '{"total": 3, "spaces": {"Acme": 2}}' > "$T/pw/waiting.json"
+"$REPO/bin/wb-ui" fill-counts "$T/pw" >/dev/null 2>&1
+echo '{"total": 3, "spaces": {"Acme": 2}}' > "$T/pw/waiting.json"   # fill-counts re-reads it; keep the fake
+PW=$("$REPO/bin/wb-ui" render-spaces "$T/pw")
+assert_eq "plain words: first line is the column headings" "$(plain "$(printf '%s\n' "$PW" | head -1)" | cut -f1,3)" \
+  "sep	WAITING ON YOU TO DECIDE THIS WEEK UP NEXT IN PROGRESS"
+assert_eq "plain words: the keys, in order: spaces, a group heading, no-task-list heading, more, q" \
+  "$(printf '%s\n' "$PW" | cut -f1 | tr '\n' ' ')" "sep 1 sep 2 sep 3 4 more q "
+assert_eq "plain words: a space's counts, in their columns" "$(plain "$(grep '^1	' <<<"$PW")" | cut -f3)" "2 tabs — 2 1 1"
+assert_contains "plain words: the tab count is yellow" "$(grep '^1	' <<<"$PW")" $'\e[33m2 tabs\e[0m'
+assert_eq "plain words: a group gets one heading" "$(plain "$(sed -n 3p <<<"$PW")" | cut -f2)" "SIDE "
+assert_eq "plain words: its spaces sit under it by name alone" "$(plain "$(grep '^2	' <<<"$PW")" | cut -f2)" " beta "
+assert_eq "plain words: no wave plan says how many are open" "$(plain "$(grep '^2	' <<<"$PW")" | cut -f3)" "— — — — — 2 to do, unplanned"
+assert_eq "plain words: spaces with no task list come together, last" "$(plain "$(sed -n 5p <<<"$PW")" | cut -f2)" "NO TASK LIST "
+assert_eq "plain words: ... named in full, nothing after" "$(plain "$(grep '^3	' <<<"$PW")" | cut -f2,3)" "Side › gamma 	"
+assert_eq "plain words: the more row says what's in it, with the tab total" "$(plain "$(grep '^more	' <<<"$PW")" | cut -f2,3)" \
+  "✦ more: open tabs, new space, setup, update	3 tabs waiting for you"
+assert_not_contains "plain words: none of the tool's words" "$PW" "claimed"
+assert_not_contains "plain words: ... nor NOW" "$PW" "NOW"
+assert_not_contains "plain words: ... nor bead store" "$PW" "bead store"
+assert_eq "plain words: the counts land as fields" "$(cut -f1,3 "$T/pw/counts/1")" "ok	2"
+rm -f "$T/pw/counts/2"
+assert_contains "plain words: not read yet, an ellipsis" "$(grep '^2	' <<<"$("$REPO/bin/wb-ui" render-spaces "$T/pw")")" "…"
+# planning: grooming's news, one row per thing to do, keyed to the space so choosing it opens the space
+mkdir -p "$T/groom/Acme/20261017-0600" "$T/groom/Acme/20261003-0600" "$T/plans/Acme"
+printf 'date: 2020-01-01\n' > "$T/plans/Acme/goals.md"
+"$REPO/bin/wb-ui" fill-counts "$T/pw" >/dev/null 2>&1; PW=$("$REPO/bin/wb-ui" render-spaces "$T/pw")
+assert_eq "planning: a heading, then a row per thing, keyed to the space" \
+  "$(plain "$(printf '%s\n' "$PW" | grep -A2 'PLANNING' | cut -f1,2)" )" \
+  "sep	PLANNING
+1	✦ Review Saturday's grooming of Acme (1 earlier not reviewed yet)
+1	✦ Acme is due a strategy session"
+assert_not_contains "planning: not on the space's row" "$(grep -m1 '^1	' <<<"$PW")" "groomed"
+rm -rf "$T/groom" "$T/plans"
+# choosing a heading is not leaving: screen 1 comes back
+out="$(printf 'q\n' | WB_NO_FZF=1 WB_TEST_PICK_SPACE='SIDE' L)"
+assert_not_contains "a heading picked: no session" "$out" "DRY-RUN"
+assert_contains "a heading picked: screen 1 again, as the numbered menu here" "$out" "4) ✦ more:"
 
 # the close-out (wb-kvx.22): when Claude exits in a worktree, the launcher runs end-session --if-merged
 # on it. Merged work with a closed bead goes, and the shell moves to the space root; anything else stays

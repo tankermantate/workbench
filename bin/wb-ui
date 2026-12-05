@@ -3,11 +3,12 @@
 so they can't be zsh functions. TMP is the launch's scratch dir, holding
 spaces.tsv (wb-spaces output).
 
-  wb-ui render-spaces TMP      screen 1 lines: index, label, summary
-  wb-ui fill-counts TMP        every space's summary, read in parallel, into
-                               TMP/counts/<index> (ending, dim, with what `wb-groom status`
-                               says: grooming missed, grooming failed Sat, groomed Sat
-                               [· partial] · review [· N earlier unreviewed], strategy due);
+  wb-ui render-spaces TMP      screen 1 lines: key (index, sep, more, tidy, q), name, columns;
+                               the first is the column headings (fzf --header-lines=1)
+  wb-ui fill-counts TMP        every space's counts (wb-backlog summary --tsv), read in parallel,
+                               into TMP/counts/<index>, and its PLANNING lines in plain words
+                               (from `wb-groom status`: grooming didn't run or failed, a run to
+                               review, a strategy session due) into TMP/counts/<index>.rituals;
                                with $FZF_PORT set,
                                tells fzf to reload as each one lands. Also what
                                `wb-tabs --waiting` says, into TMP/waiting.json, and what
@@ -87,25 +88,106 @@ def tidy_count(tmp):
 
 
 def waiting_text(n):
-    return f"\033[33m{n} waiting on you\033[0m" if n else ""
+    return f"\033[33m{n} tab{'s' if n != 1 else ''} waiting for you\033[0m" if n else ""
+
+
+YELLOW, RED_BOLD, GREEN, RESET = "\033[33m", "\033[1;31m", "\033[32m", "\033[0m"
+NONE = "\033[2m—\033[0m"
+# screen 1's columns: heading and width (the last one runs on)
+COLUMNS = (("WAITING ON YOU", 16), ("TO DECIDE", 11), ("THIS WEEK", 11), ("UP NEXT", 9), ("IN PROGRESS", 0))
+TROUBLE = {  # a store that answered nothing usable: one plain phrase in place of the columns
+    "unreadable": "can't read its tasks",
+    "unavailable": "its tasks didn't load in time",
+    "no-bd": "bd isn't installed: brew install beads",
+}
+
+
+def visible_len(text):
+    return len(re.sub(r"\033\[[0-9;]*m", "", text))
+
+
+def cells(values):
+    """The columns, padded by what shows (colour codes take no room)."""
+    out = ""
+    for text, (_, width) in zip(values, COLUMNS):
+        out += text + " " * max(width - visible_len(text), 0) if width else text
+    return out
+
+
+def counts(tmp, i):
+    """A space's fields from wb-backlog summary --tsv: [state, decide, now, next, claimed, idle,
+    open, someday], or None while they haven't landed."""
+    try:
+        with open(os.path.join(tmp, "counts", str(i))) as f:
+            fields = f.read().strip().split("\t")
+    except FileNotFoundError:
+        return None
+    return fields if fields[0] else ["unavailable"]
+
+
+def count_cells(waiting, fields):
+    """The text after a space's name: its columns, or why there are none."""
+    tabs = f"{YELLOW}{waiting} tab{'s' if waiting != 1 else ''}{RESET}" if waiting else NONE
+    if fields is None:
+        return cells([tabs, "…"])
+    if fields[0] != "ok":
+        return cells([tabs, f"\033[2m{TROUBLE.get(fields[0], TROUBLE['unavailable'])}{RESET}"])
+    decide, now, nxt, claimed, idle, open_, _someday = (int(x) for x in fields[1:8])
+    num = lambda n: str(n) if n else NONE  # noqa: E731
+    progress = (f"{claimed}" + (f" \033[2m({idle} untouched)\033[0m" if idle else "")) if claimed else NONE
+    row = cells([tabs, f"{RED_BOLD}{decide}{RESET}" if decide else NONE, num(now), num(nxt), progress])
+    if not now and not nxt and open_:
+        row += f"  \033[2m{open_} to do, unplanned\033[0m"
+    elif not open_:
+        row += f"  {GREEN}nothing to do{RESET}"
+    return row
+
+
+def no_task_list(s, fields):
+    return s["beads"] == "false" or (fields is not None and fields[0] == "no-store")
+
+
+def rituals(tmp, i):
+    try:
+        with open(os.path.join(tmp, "counts", f"{i}.rituals")) as f:
+            return [l for l in f.read().splitlines() if l.strip()]
+    except FileNotFoundError:
+        return []
 
 
 def render_spaces(tmp):
+    """Screen 1: the column headings (fzf's --header-lines=1), the spaces with a task list (a
+    group's under one heading), those without one together at the end, grooming's news, then
+    more, tidy and q. Headings are `sep` rows: choosing one shows the screen again."""
     rows = spaces(tmp)
     total, by_space = waiting_counts(tmp)
-    names = [s["label"] if s["group"] == "-" else f"{s['group']} › {s['label']}" for s in rows]
-    width = max(map(len, names), default=0)
-    for i, (s, name) in enumerate(zip(rows, names), 1):
-        summary = ""
-        if s["beads"] != "false":
-            try:
-                with open(os.path.join(tmp, "counts", str(i))) as f:
-                    summary = f.read().strip()
-            except FileNotFoundError:
-                summary = "…"
-        summary = " · ".join(x for x in (waiting_text(by_space.get(s["label"])), summary) if x)
-        print(f"{i}\t{name.ljust(width)}  \t{summary}")
-    print(f"more\t✦ more…\t{waiting_text(total)}")
+    found = [(i, s, counts(tmp, i)) for i, s in enumerate(rows, 1)]
+    listed = [(i, s, f) for i, s, f in found if not no_task_list(s, f)]
+    bare = [(i, s, f) for i, s, f in found if no_task_list(s, f)]
+    groups = []  # in the order they first appear
+    for _, s, _ in listed:
+        if s["group"] != "-" and s["group"] not in groups:
+            groups.append(s["group"])
+    full = lambda s: s["label"] if s["group"] == "-" else f"{s['group']} › {s['label']}"  # noqa: E731
+    lines = [("sep", "SPACE", "\033[2m" + cells([h for h, _ in COLUMNS]) + "\033[0m")]
+    lines += [(str(i), s["label"], count_cells(by_space.get(s["label"]), f))
+              for i, s, f in listed if s["group"] == "-"]
+    for g in groups:
+        lines.append(("sep", g.upper(), ""))
+        lines += [(str(i), "  " + s["label"], count_cells(by_space.get(s["label"]), f))
+                  for i, s, f in listed if s["group"] == g]
+    if bare:
+        lines.append(("sep", "NO TASK LIST", ""))
+        lines += [(str(i), full(s), "") for i, s, _ in bare]
+    width = max(len(name) for _, name, _ in lines)
+    for key, name, rest in lines:
+        print(f"{key}\t{name.ljust(width)}  \t{rest}")
+    plans = [(i, line) for i, _ in enumerate(rows, 1) for line in rituals(tmp, i)]
+    if plans:
+        print("sep\tPLANNING\t")
+        for i, line in plans:
+            print(f"{i}\t✦ {line}\t")
+    print(f"more\t✦ more: open tabs, new space, setup, update\t{waiting_text(total)}")
     if n := tidy_count(tmp):  # a nudge, shown only when there's something to tidy
         print(f"tidy\t✦ {n} finished worktree{'s' if n != 1 else ''}, tidy?\t")
     print("q\t[q] just give me a shell\t")
@@ -171,23 +253,24 @@ def earlier(fields):
     return f"{n} earlier unreviewed" if n.isdigit() else ""
 
 
-def groomed_note(label):
-    """The dim ` · grooming missed Oct 24, see launchd.log · grooming failed Sat, see summary ·
-    groomed Sat · review · strategy due`
-    that ends a space's summary, or ''."""
-    parts = []
+def ritual_lines(label):
+    """Screen 1's Planning rows for a space, one per thing to do, in plain words: grooming that
+    didn't run or failed, a run to review (with how many earlier ones wait), a strategy session due."""
+    out = []
     for f in ritual_status(label):
         if f[0] == "missed" and len(f) >= 2:
-            parts.append(f"grooming missed {short_date(f[1])}, see launchd.log")
+            out.append(f"Grooming of {label} didn't run on {short_date(f[1])}: see launchd.log")
         elif f[0] == "failed" and len(f) >= 3:
-            why = "Claude login expired, log in again" if f[3:4] == ["login"] else ""
-            parts.append(f"grooming failed {f[2]}: {why}" if why else f"grooming failed {f[2]}, see summary")
+            why = "Claude's login expired, log in again" if f[3:4] == ["login"] else "see its summary"
+            out.append(f"Grooming of {label} failed on {DAYS.get(f[2], f[2])}: {why}")
         elif f[0] == "review" and len(f) >= 3:
-            parts.append(" · ".join(x for x in (f"groomed {f[2]}", "partial" if "partial" in f[3:] else "",
-                                                "review", earlier(f)) if x))
+            n = next((x.split()[0] for x in f[3:] if x.endswith(" waiting")), "")
+            notes = "; ".join(x for x in ("partial" if "partial" in f[3:] else "",
+                                          f"{n} earlier not reviewed yet" if n.isdigit() else "") if x)
+            out.append(f"Review {DAYS.get(f[2], f[2])}'s grooming of {label}" + (f" ({notes})" if notes else ""))
         elif f[0] == "strategy" and f[1:2] != ["new"]:  # a first plan is an offer, not news
-            parts.append("strategy due")
-    return f"\033[2m · {' · '.join(parts)}\033[0m" if parts else ""
+            out.append(f"{label} is due a strategy session")
+    return out
 
 
 def ritual_rows(label, beads=True):
@@ -208,8 +291,8 @@ def ritual_rows(label, beads=True):
 
 
 def fill_counts(tmp):
-    counts = os.path.join(tmp, "counts")
-    os.makedirs(counts, exist_ok=True)
+    counts_dir = os.path.join(tmp, "counts")
+    os.makedirs(counts_dir, exist_ok=True)
     port = os.environ.get("FZF_PORT")
     reload = f"reload({shlex.quote(sys.executable)} {shlex.quote(ME)} render-spaces {shlex.quote(tmp)})"
 
@@ -222,11 +305,14 @@ def fill_counts(tmp):
                 pass  # fzf has already closed
 
     def one(i, s):
-        p = subprocess.run([BACKLOG, "summary", s["root"]], capture_output=True, text=True)
-        path = os.path.join(counts, str(i))
+        path = os.path.join(counts_dir, str(i))
+        p = subprocess.run([BACKLOG, "summary", s["root"], "--tsv"], capture_output=True, text=True)
         with open(path + ".part", "w") as f:
-            f.write((p.stdout.strip() or "(bd unavailable)") + groomed_note(s["label"]))
+            f.write(p.stdout.strip() or "unavailable")
         os.replace(path + ".part", path)
+        with open(path + ".rituals.part", "w") as f:  # apart, so the counts never wait on wb-groom
+            f.write("".join(l + "\n" for l in ritual_lines(s["label"])))
+        os.replace(path + ".rituals.part", path + ".rituals")
         tell_fzf()
 
     def waiting():

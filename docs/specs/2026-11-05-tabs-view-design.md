@@ -135,7 +135,7 @@ worked, and was annoying. So was a background watcher to drive it, which nothing
 **The launcher.** `wb-tabs --waiting` prints `{"total": n, "spaces": {label: n}}`, and it never reads
 another process's environment. `wb-ui fill-counts` runs it alongside the space counts, into
 `TMP/waiting.json`, so drawing the screen doesn't wait for it. A space's row gets a yellow
-`N waiting on you` before its summary, `✦ more…` gets the total (and `✦ open tabs` inside it, since
+`N waiting on you` before its summary (since wb-4j1.1 `N tabs` under WAITING ON YOU, and `N tabs waiting for you` on `✦ more`), `✦ more…` gets the total (and `✦ open tabs` inside it, since
 2026-11-21), and a folder in no space counts
 only in the total. Waiting means blocked or your turn; the view tells them apart. If it fails or takes
 over 3s the rows just show no count, and an earlier count is removed rather than left standing.
