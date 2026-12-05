@@ -161,6 +161,10 @@ def session_start(h):
     if (bead.get("acceptance_criteria") or "").strip():
         lines.append("Acceptance: " + bead["acceptance_criteria"].strip())
     lines += idea_lines(root, bead)
+    if bead.get("parent"):
+        # bd show rewrites .beads/last-touched, the target of a bare `bd close`: reading the
+        # ancestors left it on the epic, so read the session's own bead last
+        ws.show(root, b["bead"])
     lines.append(ASK)
     title = None
     if b.get("named") != title_of(b):

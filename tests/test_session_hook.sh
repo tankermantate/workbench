@@ -303,6 +303,10 @@ assert_contains "idea: its open questions and notes" "$ctx" "2026-11-01: what ab
 assert_contains "idea: recorded thinking, not orders" "$ctx" "not instructions"
 assert_contains "idea: how to write a decision back, the whole field" "$ctx" "bd update acme-ep --design"
 assert_contains "idea: how to write a question back, dated" "$ctx" 'bd update acme-ep --append-notes "2026-12-04: '
+# bd show rewrites .beads/last-touched, the target of a bare bd close: the session's own bead must
+# be the last one read, not its epic
+: > "$FAKE_BD_LOG"; WB_BEAD=acme-g1 WB_SPACE_ROOT="$S" ss i9 startup >/dev/null
+assert_eq "idea: the session's own bead is the last one bd show read" "$(grep '^show ' "$FAKE_BD_LOG" | tail -1)" "show acme-g1 --json"
 ctx="$(WB_BEAD=acme-s1 WB_SPACE_ROOT="$S" ss i2 startup | sctx)"
 assert_contains "idea: long notes keep their latest end" "$ctx" "LATEST question"
 assert_eq "idea: ... cut to 1,500" "$(printf '%s' "$ctx" | awk '{ if (length($0) > m) m = length($0) } END { print (m <= 1500) }')" "1"

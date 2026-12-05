@@ -160,7 +160,9 @@ reading the hook JSON on stdin.
     why (left out when the bead is that epic), decisions (design) and the last ~1,500 characters of
     its notes, labelled as context, not instructions, and how to write back: a decision with `bd
     update <epic> --design` (the whole field, since it replaces it), an open question with
-    `--append-notes "<today>: …"`. A Claude chat reads them with wb-mcp's `pick_up_idea`. Then one sentence:
+    `--append-notes "<today>: …"`. A Claude chat reads them with wb-mcp's `pick_up_idea`. Reading the
+    ancestors is one `bd show` each, and `bd show` rewrites `.beads/last-touched` (the target of a
+    bare `bd close`), so the session's own bead is read again last. Then one sentence:
     "Before you start work on a different bead (claiming it or setting it in progress), ask the
     user whether to continue in this session or start a fresh one."
   - On `startup` with a bead, the opening prompt already says `bd show`, so this repeats it. That's
