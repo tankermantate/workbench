@@ -51,10 +51,38 @@ assert_eq "parse: bd text inside a description" "$(parse 'bd create --descriptio
 assert_eq "parse: bd text in an echo" "$(parse 'echo "bd update acme-x1y --claim"')" "[]"
 assert_eq "parse: junk quoting" "$(parse 'bd close "unterminated')" "[]"
 
+# --- background: which Bash calls run in the background (pre-tool-use)
+inv() { WORKBENCH_CONFIG="$T/cfg/spaces.toml" python3 -c 'import sys; sys.path.insert(0, sys.argv[1]); import wb_session as w; print(w.invokes(sys.argv[2], w.background_names()))' "$REPO/lib" "$1"; }
+mkdir -p "$T/cfg"
+assert_eq "invokes: wb-ship" "$(inv 'wb-ship --wait=1500 > log 2>&1')" "wb-ship"
+assert_eq "invokes: after cd &&, piped" "$(inv 'cd /r && wb-ship 2>&1 | tail -5')" "wb-ship"
+assert_eq "invokes: a path, an env prefix" "$(inv 'FOO=1 /x/bin/wb-ship')" "wb-ship"
+assert_eq "invokes: text in an echo" "$(inv 'echo wb-ship')" "None"
+assert_eq "invokes: text in a grep" "$(inv 'grep -n wb-ship bin/x')" "None"
+assert_eq "invokes: text in a quoted description" "$(inv 'bd create --description "run wb-ship"')" "None"
+assert_eq "invokes: not listed yet" "$(inv 'long-check --all')" "None"
+printf '# mine\nlong-check\n\n  other-one  # trailing\n/abs/path\n' > "$T/cfg/background-commands"
+assert_eq "invokes: a name from background-commands" "$(inv 'cd /r && long-check --all')" "long-check"
+assert_eq "invokes: trailing comment stripped" "$(inv 'other-one')" "other-one"
+assert_eq "invokes: a path line is ignored" "$(inv '/abs/path')" "None"
+ptu() { printf '%s' "$1" | WORKBENCH_CONFIG="$T/cfg/spaces.toml" "$HOOK" pre-tool-use; }
+out="$(ptu '{"tool_name":"Bash","tool_input":{"command":"wb-ship","description":"ship it","timeout":600000}}')"
+assert_eq "pre-tool-use: backgrounds wb-ship, keeps every field" \
+  "$(printf '%s' "$out" | j 'd["hookSpecificOutput"]["updatedInput"]')" \
+  "{'command': 'wb-ship', 'description': 'ship it', 'timeout': 600000, 'run_in_background': True}"
+assert_eq "pre-tool-use: makes no permission decision" "$(printf '%s' "$out" | j '"permissionDecision" in d["hookSpecificOutput"]')" "False"
+assert_eq "pre-tool-use: names the event" "$(printf '%s' "$out" | j 'd["hookSpecificOutput"]["hookEventName"]')" "PreToolUse"
+assert_eq "pre-tool-use: already in the background, silent" "$(ptu '{"tool_name":"Bash","tool_input":{"command":"wb-ship","run_in_background":true}}')" ""
+assert_eq "pre-tool-use: other commands, silent" "$(ptu '{"tool_name":"Bash","tool_input":{"command":"ls"}}')" ""
+assert_eq "pre-tool-use: other tools, silent" "$(ptu '{"tool_name":"Read","tool_input":{"file_path":"wb-ship"}}')" ""
+assert_eq "pre-tool-use: junk stdin, silent" "$(ptu 'not json')" ""
+printf 'not json' | "$HOOK" pre-tool-use >/dev/null; assert_eq "pre-tool-use: junk stdin exits 0" "$?" "0"
+
 # --- settings
 mkdir -p "$T/wb home"; cp -R "$REPO/bin" "$REPO/lib" "$T/wb home/"
 out="$("$T/wb home/bin/wb-session-hook" settings)"
-assert_eq "settings: valid JSON with four events" "$(printf '%s' "$out" | j 'sorted(d["hooks"])')" "['PostToolUse', 'SessionEnd', 'SessionStart', 'UserPromptSubmit']"
+assert_eq "settings: valid JSON with five events" "$(printf '%s' "$out" | j 'sorted(d["hooks"])')" "['PostToolUse', 'PreToolUse', 'SessionEnd', 'SessionStart', 'UserPromptSubmit']"
+assert_eq "settings: PreToolUse is for Bash" "$(printf '%s' "$out" | j 'd["hooks"]["PreToolUse"][0]["matcher"]')" "Bash"
 assert_eq "settings: no statusLine" "$(printf '%s' "$out" | j '"statusLine" in d')" "False"
 assert_eq "settings: PostToolUse is for Bash" "$(printf '%s' "$out" | j 'd["hooks"]["PostToolUse"][0]["matcher"]')" "Bash"
 assert_eq "settings: commands survive a space in the path" \

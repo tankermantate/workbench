@@ -5,6 +5,7 @@ Spec: docs/specs/2026-10-21-session-bead-design.md
   wb-session-hook settings            the --settings JSON the launcher starts claude with
   wb-session-hook settings-file       write it to a file and print the path
   wb-session-hook session-start       bind from WB_BEAD; hand Claude the bead's goal again
+  wb-session-hook pre-tool-use        run wb-ship (and background-commands) in the background
   wb-session-hook post-tool-use       a bd claim or close in a Bash command
   wb-session-hook user-prompt-submit  rename the session when its bead changed
   wb-session-hook session-end         save the restore snapshot without this session
@@ -92,6 +93,7 @@ def settings():
     # never statusLine: that would replace the user's own
     return {"hooks": {
         "SessionStart": [{"hooks": hook("session-start")}],
+        "PreToolUse": [{"matcher": "Bash", "hooks": hook("pre-tool-use")}],
         "PostToolUse": [{"matcher": "Bash", "hooks": hook("post-tool-use")}],
         "UserPromptSubmit": [{"hooks": hook("user-prompt-submit")}],
         "SessionEnd": [{"hooks": hook("session-end")}],
@@ -283,6 +285,29 @@ def epic_closeout(root, bead):
     return lines, " ".join(ctx)
 
 
+def pre_tool_use(h):
+    """A Bash call that runs wb-ship, or a name in background-commands, runs in the background:
+    in the foreground it holds the session for minutes and dies at the 10-minute ceiling, and
+    a line in a CLAUDE.md does not reach sessions that started before it. No permission
+    decision: the call goes through the normal permission flow, and any other hook's deny or a
+    deny rule still applies (they are checked against this input)."""
+    if h.get("tool_name") != "Bash":
+        return
+    inp = h.get("tool_input")
+    if not isinstance(inp, dict) or inp.get("run_in_background") is True:
+        return
+    name = ws.invokes(inp.get("command", ""), ws.background_names())
+    if not name:
+        return
+    new = dict(inp, run_in_background=True)  # updatedInput replaces the input: keep every field
+    print(json.dumps({"hookSpecificOutput": {
+        "hookEventName": "PreToolUse",
+        "updatedInput": new,
+        "additionalContext": (f"workbench ran this in the background ({name} takes minutes). "
+                              "Keep working; you are told when it finishes, then read its output."),
+    }}, ensure_ascii=False))
+
+
 def post_tool_use(h):
     resp = h.get("tool_response") if isinstance(h.get("tool_response"), dict) else {}
     if h.get("tool_name") != "Bash" or resp.get("is_error") or resp.get("interrupted"):
@@ -358,7 +383,7 @@ def main(argv):
         os.replace(part, p)
         print(p)
         return 0
-    run = {"session-start": session_start, "post-tool-use": post_tool_use,
+    run = {"session-start": session_start, "pre-tool-use": pre_tool_use, "post-tool-use": post_tool_use,
            "user-prompt-submit": user_prompt_submit, "session-end": session_end}.get(sub)
     if not run:
         print(__doc__, file=sys.stderr)

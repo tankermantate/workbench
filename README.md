@@ -373,6 +373,12 @@ never in this repo. `spaces.example.toml` documents every key. In short:
 | `on_create`, `before_end` | Hooks: one-line shell commands, run in the worktree with `WB_SPACE`, `WB_WORKTREE`, `WB_PROJECT`, `WB_SOURCE`, `WB_BRANCH`, `WB_BEAD` set, and `WB_SHA` for `before_end`. Keep private setup scripts in `~/.config/workbench/hooks/`. |
 | `after_end` | Hook run by `end-session` right after the worktree is removed, on every path including `--force`, in the main checkout's project folder (the worktree is gone), with the same variables. For cleanup outside the folder. A failure or a 60 s hang only warns. |
 
+**Long commands run in the background.** Sessions the launcher starts run `wb-ship` as a background
+command: it waits minutes for CI, which in the foreground holds the session and can hit Claude's
+10-minute command limit. To add your own long commands (a slow test gate, say), list their names, one
+per line, in `~/.config/workbench/background-commands` (next to `spaces.toml`; `#` starts a comment).
+A call is only moved to the background; it still goes through your permission rules and hooks.
+
 ## Tell us how it's going
 
 workbench has no telemetry and collects nothing about you, so the only way we learn what works is
