@@ -351,11 +351,11 @@ _wb_menu() {
   print -r -- $pickable[ans]
 }
 
-# $1 the keys line. Prints an fzf header: the keys, then wb-health's line when it has one,
-# so a Mac that's due a restart says so on every screen.
+# $1 the keys line. Prints an fzf header: the keys, then wb-health's notice when a restart is
+# due, so a Mac that needs one says so on every screen, and a healthy one says nothing.
 _wb_header() {
   local health
-  health=$($WORKBENCH_HOME/bin/wb-health --color 2>/dev/null)
+  health=$($WORKBENCH_HOME/bin/wb-health --notice --color 2>/dev/null)
   print -r -- $1${health:+$'\n'$health}
 }
 
@@ -373,15 +373,16 @@ _wb_screen_spaces() {
   if [[ -n ${WB_TEST_PICK_SPACE-} ]] || _wb_use_fzf; then
     line=$("$ui" render-spaces $tmp | _wb_fzf "${WB_TEST_PICK_SPACE-}" \
       --listen=0 --delimiter=$'\t' --with-nth=2,3 --nth=1 --exact --ignore-case --no-sort --track \
-      --layout=reverse --ansi --prompt='Space? › ' --header="$(_wb_first_header 'enter: choose · esc: plain shell')" \
+      --header-lines=1 --info=hidden \
+      --layout=reverse --ansi --prompt='Which space? › ' --header="$(_wb_first_header 'enter: open · type to filter · esc: plain shell')" \
       --bind "start:execute-silent(${(q)ui} fill-counts ${(q)tmp} >/dev/null 2>&1 &)") || return 1
   else
     while true; do
       "$ui" fill-counts $tmp          # no fzf: wait for the counts (bounded by the bd timeout)
       "$ui" render-spaces $tmp > $tmp/spaces.menu
-      $WORKBENCH_HOME/bin/wb-health >&2
+      $WORKBENCH_HOME/bin/wb-health --notice >&2
       $WORKBENCH_HOME/bin/wb-update --notice >&2 2>/dev/null
-      line=$(_wb_menu $tmp/spaces.menu "Space?" 2); rc=$?
+      line=$(_wb_menu $tmp/spaces.menu "Which space?" 2); rc=$?
       (( rc == 2 )) && continue
       (( rc == 0 )) || return 1
       break
@@ -431,6 +432,7 @@ _wb_main() {
       (more) unset WB_TEST_PICK_SPACE   # a test's pick is used once, so screen 1 can be left after
              _wb_more; case $? in 0|1) return 0 ;; esac ;;   # 2: screen 1 again
       (tidy) _wb_tidy || return 0 ;;
+      (sep)  unset WB_TEST_PICK_SPACE ;;   # a heading: nothing to open, so screen 1 again
       (*)    break ;;
     esac
   done

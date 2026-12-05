@@ -40,9 +40,37 @@ you are working before deciding what to do in it.
             [q] just give me a shell
 ```
 
-- A space with a working bead store shows counts. A project with no store, or one bd cannot read,
-  is still listed, because "something new" works anywhere.
-- A space whose bd read fails or times out shows `(bd unavailable)` and stays selectable.
+- **In plain words** (wb-4j1.1, design: the epic wb-4j1's canvas). The screen is a table:
+
+  ```
+  Which space? ›
+     SPACE            WAITING ON YOU  TO DECIDE  THIS WEEK  UP NEXT  IN PROGRESS
+     Acme             6 tabs          14         7          8        10 (2 untouched)
+     SIDE
+       beta           —               —          —          —        —  21 to do, unplanned
+     NO TASK LIST
+     Side › gamma
+     PLANNING
+     ✦ Review Saturday's grooming of Acme (5 earlier not reviewed yet)
+     ✦ Acme is due a strategy session
+     ✦ more: open tabs, new space, setup, update          7 tabs waiting for you
+     [q] just give me a shell
+  ```
+
+  The heading row is fzf's `--header-lines=1`, so it stays put and can't be chosen; fzf's own
+  counter is off (`--info=hidden`). Columns: Claude tabs waiting for you (`wb-tabs --waiting`,
+  yellow), beads flagged `attention` (red), `wave:1`, `wave:2`, claims with those untouched over 7
+  days. A space without waves says how many are open instead; an empty one says `nothing to do`.
+  The counts come from `wb-backlog summary --tsv`, so the layout is wb-ui's alone.
+- A group's spaces sit under one heading, by name; spaces with no store (or `beads = false`) come
+  together under `NO TASK LIST` at the end, named in full and still selectable, because "something
+  new" works anywhere. Until a space's counts land it shows `…` where they go.
+- A store bd can't read says so in place of the columns: `can't read its tasks`, `its tasks didn't
+  load in time`, `bd isn't installed`. It stays selectable.
+- Grooming's news is a `PLANNING` row per thing to do, keyed to its space, so choosing one opens
+  that space's work screen, where the review and strategy rows start the session.
+- Headings are `sep` rows: choosing one shows screen 1 again. The restart line shows only when a
+  restart is due (`wb-health --notice`).
 - `✦ more…`, after the spaces, opens a submenu of workbench-wide commands (`+ new space`,
   `✦ open tabs`, tidy, health check, update); esc or `← back` comes back here. It starts nothing
   unless `+ new space` does, so it doesn't change the space-first order. `✦ open tabs` shows
@@ -101,10 +129,9 @@ you are working before deciding what to do in it.
 - **Order:** `wave:1`, then `wave:2`, then everything else, then the icebox; priority within
   each. A space that doesn't use waves is sorted by priority alone, with the icebox still last.
 - **The icebox** (added 2026-10-22): a bead labelled `icebox` goes in the last section whatever its
-  wave, and screen 1 counts it apart from open work (`open 263 · icebox 80 · claimed 14`, or
-  `… · icebox 80` after the wave counts). Shelved ideas stay searchable without padding the backlog.
+  wave, and screen 1 leaves it out of its counts (wb-4j1.1; it was `open 263 · icebox 80 · claimed 14`). Shelved ideas stay searchable without padding the backlog.
 - **Idle claims** (added 2026-10-22): an in-progress bead not updated for more than 7 days ends its
-  row with a dim `idle 23d`, and screen 1 says `claimed 14 (6 idle)`. These are likely forgotten
+  row with a dim `idle 23d`, and screen 1 says `14 (6 untouched)` under IN PROGRESS. These are likely forgotten
   sessions; nothing is changed for you.
 - **Start here** (added 2026-10-23): with more than three live beads outside the icebox, the screen
   opens with up to three picks, so a long backlog says where to begin. Only ready beads are picked:

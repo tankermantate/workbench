@@ -4,6 +4,12 @@ What changed for you in each workbench release. Update with `wb-update`.
 
 ## Unreleased
 
+- The first screen speaks plainly. Each space has columns with headings: tabs waiting for you,
+  tasks to decide, this week, up next, in progress (and how many sat untouched over a week). A
+  group's spaces sit under one heading, folders with no task list are listed together at the end,
+  and grooming's news has its own rows under PLANNING. The restart line shows only when a restart
+  is due, as one sentence; `wb-health` still prints the numbers.
+
 - `wb-open <bead-id>` opens a new Terminal tab already in a session on that bead, and leaves
   the session you're in alone. Say "open acme-a2" to a session and it runs it. `launch <bead-id>`
   starts a session on a bead straight away, with no screens. Both refuse an unknown or closed bead

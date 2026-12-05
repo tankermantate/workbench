@@ -133,16 +133,17 @@ PY
 
 mkdir -p "$OUT"
 tmux -L $SOCK send-keys "source $REPO/shell/workbench.zsh && launch" Enter
-wait_for "Space? ›"
+wait_for "Which space? ›"
 wait_gone "…"   # the counts fill in the background, each one reloading the list
 shot launcher-spaces "Workbench: choose a space"
 
 tmux -L $SOCK send-keys "Acme"
-wait_for "1/5"
+wait_for "Which space? › Acme"   # fzf's counter is hidden (wb-4j1.1)
+sleep 0.3
 tmux -L $SOCK send-keys Enter
 wait_for "Acme ›"
 wait_for "NOW"
-tmux -L $SOCK send-keys Down Down   # onto the top bead, so the preview shows it
+tmux -L $SOCK send-keys Down Down Down   # past ✦ start a plan and the heading, onto the top bead
 wait_for "Done when"
 shot launcher-work "Workbench: choose the work"
 

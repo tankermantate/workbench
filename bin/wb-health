@@ -3,6 +3,10 @@
 
   wb-health          up 162 days · swap 41 GB on 32 GB RAM · restart soon: wb-restore brings your tabs back
   wb-health --color  the same, yellow when a restart is due
+  wb-health --notice [--color]
+                     the launcher's line: one plain sentence, and only when a restart is due
+                     ("Time to restart: this Mac is using 16 GB of swap on 32 GB of memory. Your
+                     tabs reopen afterwards."); nothing otherwise
 
 Due at 30 days up, or when swap in use reaches half of RAM. Swap is measured against RAM, not
 against its own total: macOS grows the swap files to fit, so used/total is always near 100%.
@@ -76,7 +80,29 @@ def health():
     return " · ".join(parts), due
 
 
+def notice():
+    """The launcher's sentence when a restart is due, else ''. The numbers stay in plain
+    `wb-health`; the screens say only what to do and that the tabs come back (wb-restore)."""
+    why = []
+    boot = boot_time()
+    if boot is not None:
+        days = int(max(0, time.time() - boot) // 86400)
+        if days >= DUE_DAYS:
+            why.append(f"has been on for {plural(days, 'day')}")
+    used, mem = swap_used(), mem_size()
+    if used is not None and mem and used >= mem * DUE_SWAP_OF_RAM:
+        why.append(f"is using {round(used / GB)} GB of swap on {round(mem / GB)} GB of memory")
+    if not why:
+        return ""
+    return f"Time to restart: this Mac {' and '.join(why)}. Your tabs reopen afterwards."
+
+
 def main(argv):
+    if "--notice" in argv:
+        text = notice()
+        if text:
+            print(f"{YELLOW}{text}{RESET}" if "--color" in argv else text)
+        return 0
     text, due = health()
     if text:
         print(f"{YELLOW}{text}{RESET}" if due and "--color" in argv else text)
