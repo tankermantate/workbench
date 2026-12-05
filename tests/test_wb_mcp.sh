@@ -20,8 +20,11 @@ reset_stores() {
   cat > "$T/acme/.beads/fake.json" <<'EOF'
 [{"id":"acme-1","title":"Plain","status":"open","priority":2,"issue_type":"task","labels":[]},
  {"id":"acme-2","title":"Money","status":"open","priority":2,"issue_type":"task","labels":["ws:money"]},
- {"id":"acme-3","title":"An epic","status":"open","priority":1,"issue_type":"epic","labels":[]},
- {"id":"acme-4","title":"Done","status":"closed","priority":2,"issue_type":"task","labels":[]},
+ {"id":"acme-3","title":"An epic","status":"open","priority":1,"issue_type":"epic","labels":[],
+  "description":"Why we want it.","design":"- 2026-10-01: CSV, not XML.","notes":"2026-10-02: who imports?"},
+ {"id":"acme-4","title":"Done","status":"closed","priority":2,"issue_type":"task","labels":[],"parent":"acme-3",
+  "close_reason":"shipped the CSV import"},
+ {"id":"acme-6","title":"Closed epic","status":"closed","priority":2,"issue_type":"epic","labels":[]},
  {"id":"acme-5","title":"Shelved","status":"open","priority":3,"issue_type":"task","labels":["icebox"]}]
 EOF
   printf '[{"id":"oth-1","title":"Other","status":"open","priority":2,"issue_type":"task","labels":[]}]' > "$T/other/.beads/fake.json"
@@ -76,7 +79,7 @@ assert_eq "ping" "$(serve '{"jsonrpc":"2.0","id":3,"method":"ping"}')" '{"jsonrp
 assert_contains "an unknown method is -32601" "$(serve '{"jsonrpc":"2.0","id":4,"method":"resources/list"}')" '"code": -32601'
 assert_contains "a line that is not JSON is -32700" "$(serve 'not json')" '"code": -32700'
 tools="$(serve '{"jsonrpc":"2.0","id":5,"method":"tools/list"}' | python3 -c 'import json,sys; print(" ".join(sorted(t["name"] for t in json.load(sys.stdin)["result"]["tools"])))')"
-assert_eq "the tools" "$tools" "add_dependency create_bead create_space list_beads list_spaces show_bead update_bead"
+assert_eq "the tools" "$tools" "add_dependency create_bead create_space list_beads list_spaces pick_up_idea show_bead update_bead write_back_idea"
 
 # --- persona ---
 out="$(call list_spaces)"
@@ -114,8 +117,8 @@ assert_contains "a missing argument is a tool error" "$(call show_bead '{"space"
 
 # --- writes ---
 out="$(call create_bead '{"space":"acme","title":"Child task","parent":"acme-3","type":"task","priority":2,"description":"why"}')"
-assert_contains "create_bead under an epic" "$out" "acme-3.1"
-assert_eq "... in the store, with its parent" "$(field acme acme-3.1 parent)" "acme-3"
+assert_contains "create_bead under an epic" "$out" "acme-3.2"
+assert_eq "... in the store, with its parent" "$(field acme acme-3.2 parent)" "acme-3"
 out="$(call create_bead '{"space":"acme","title":"x","parent":"oth-1"}')"
 assert_contains "create_bead: a parent from another store is refused" "$out" "ERR"
 assert_contains "create_bead: grooming's labels are refused" "$(call create_bead '{"space":"acme","title":"x","labels":["wave:1"]}')" "ERR"
@@ -148,6 +151,36 @@ assert_eq "... nothing written" "$(field acme acme-1 dependencies)" ""
 assert_contains "add_dependency within the store" "$(call add_dependency '{"space":"acme","id":"acme-1","depends_on":"acme-3"}')" "OK"
 assert_eq "... written" "$(field acme acme-1 dependencies)" "[{'issue_id': 'acme-1', 'depends_on_id': 'acme-3', 'type': 'blocks'}]"
 assert_not_contains "nothing closes, claims or defers" "$(grep -E '^(close|undefer)|--status|-s |--claim|--defer' "$T/bd.log")" "acme"
+
+# --- an idea travels in its epic (wb-kvx.24.3): the chat picks it up and writes back what changed
+out="$(call pick_up_idea '{"space":"acme","id":"acme-3"}')"
+assert_contains "pick_up_idea: the epic's why" "$out" '"why": "Why we want it."'
+assert_contains "pick_up_idea: its decisions" "$out" 'CSV, not XML.'
+assert_contains "pick_up_idea: its open questions and notes" "$out" 'who imports?'
+assert_contains "pick_up_idea: what Claude Code closed since, with the close reason" "$out" 'shipped the CSV import'
+assert_contains "pick_up_idea: its open children" "$out" '"acme-3.2"'
+assert_contains "pick_up_idea: how to write back" "$out" 'write_back_idea'
+assert_contains "pick_up_idea: a bead in the epic picks up its epic" "$(call pick_up_idea '{"space":"acme","id":"acme-3.2"}')" '"epic": "acme-3"'
+out="$(call pick_up_idea '{"space":"acme","id":"acme-1"}')"
+assert_contains "pick_up_idea: a bead with no epic is refused" "$out" "ERR"
+assert_contains "... saying how to start one" "$out" "epic"
+assert_contains "pick_up_idea: an id from another store is refused" "$(call pick_up_idea '{"space":"acme","id":"oth-1"}')" "ERR"
+
+out="$(call write_back_idea '{"space":"acme","id":"acme-3.2","decisions":["Import nightly."],"open_questions":["Who owns the mapping?","And refunds?"]}')"
+assert_contains "write_back_idea: writes to the bead's epic" "$out" "acme-3"
+assert_eq "... a decision is added, dated, keeping the ones Claude Code wrote" "$(field acme acme-3 design)" "- 2026-10-01: CSV, not XML.
+- 2026-10-23: Import nightly."
+assert_eq "... open questions appended, dated" "$(field acme acme-3 notes)" "2026-10-02: who imports?
+2026-10-23: Who owns the mapping?
+2026-10-23: And refunds?"
+assert_contains "write_back_idea: the why can be rewritten" "$(call write_back_idea '{"space":"acme","id":"acme-3","why":"A sharper why."}')" "OK"
+assert_eq "... written" "$(field acme acme-3 description)" "A sharper why."
+assert_contains "write_back_idea: nothing to write is an error" "$(call write_back_idea '{"space":"acme","id":"acme-3"}')" "ERR"
+assert_contains "write_back_idea: an empty decision is refused" "$(call write_back_idea '{"space":"acme","id":"acme-3","decisions":[" "]}')" "ERR"
+assert_contains "write_back_idea: a closed epic is refused" "$(call write_back_idea '{"space":"acme","id":"acme-6","decisions":["x"]}')" "ERR"
+assert_contains "write_back_idea: no epic, refused" "$(call write_back_idea '{"space":"acme","id":"acme-1","decisions":["x"]}')" "ERR"
+assert_not_contains "write_back_idea: still nothing closes, claims or defers" "$(grep -E '^(close|undefer)|--status|-s |--claim|--defer' "$T/bd.log")" "acme"
+assert_contains "the server's instructions name the hand-off" "$(serve "$INIT")" "pick_up_idea"
 
 # --- create_space (wb-kvx.24.2): a new project as a space, made by wb-new-space ---
 # bd: init makes a store and commits, as the real one does; everything else goes to the fake

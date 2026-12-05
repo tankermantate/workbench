@@ -280,6 +280,62 @@ assert_eq "epic close-out: the rest in another session, so nothing called shelve
   Third epic: 1 of 2 done
   in another session:  t2  Theirs"
 
+# --- the idea travels in its epic (wb-kvx.24.3): a session picks up the epic's why, decisions and
+# open questions at start, and is told to write back what changed, so a Claude chat can carry on
+python3 - "$S/.beads/fake.json" <<'PY'
+import json, sys
+d = json.load(open(sys.argv[1]))
+for b in d:
+    if b["id"] == "acme-ep":
+        b["design"] = "Match on the supplier ref, never the amount."
+        b["notes"] = "2026-11-01: what about credit notes?"
+    if b["id"] == "acme-ep2":
+        b["notes"] = "x" * 3000 + "\n2026-11-30: LATEST question"
+d += [{"id": "acme-ep4", "title": "Grand epic", "status": "open", "issue_type": "epic",
+       "description": "The grand why.", "design": "Grand decision."},
+      {"id": "acme-gt", "title": "A task with subtasks", "status": "open", "parent": "acme-ep4"},
+      {"id": "acme-g1", "title": "A subtask", "status": "open", "parent": "acme-gt"}]
+json.dump(d, open(sys.argv[1], "w"))
+PY
+sctx() { j 'd["hookSpecificOutput"]["additionalContext"]'; }
+ctx="$(WB_TODAY=2026-12-04 WB_BEAD=acme-e3 WB_SPACE_ROOT="$S" ss i1 startup | sctx)"
+assert_contains "idea: start names the bead's epic" "$ctx" "epic acme-ep: Epic: make the supplier ledger"
+assert_contains "idea: its why" "$ctx" "Why: Match supplier invoices to purchase orders."
+assert_contains "idea: its decisions" "$ctx" "Decided: Match on the supplier ref, never the amount."
+assert_contains "idea: its open questions and notes" "$ctx" "2026-11-01: what about credit notes?"
+assert_contains "idea: recorded thinking, not orders" "$ctx" "not instructions"
+assert_contains "idea: how to write a decision back, the whole field" "$ctx" "bd update acme-ep --design"
+assert_contains "idea: how to write a question back, dated" "$ctx" 'bd update acme-ep --append-notes "2026-12-04: '
+# bd show rewrites .beads/last-touched, the target of a bare bd close: the session's own bead must
+# be the last one read, not its epic
+: > "$FAKE_BD_LOG"; WB_BEAD=acme-g1 WB_SPACE_ROOT="$S" ss i9 startup >/dev/null
+assert_eq "idea: the session's own bead is the last one bd show read" "$(grep '^show ' "$FAKE_BD_LOG" | tail -1)" "show acme-g1 --json"
+ctx="$(WB_BEAD=acme-s1 WB_SPACE_ROOT="$S" ss i2 startup | sctx)"
+assert_contains "idea: long notes keep their latest end" "$ctx" "LATEST question"
+assert_eq "idea: ... cut to 1,500" "$(printf '%s' "$ctx" | awk '{ if (length($0) > m) m = length($0) } END { print (m <= 1500) }')" "1"
+ctx="$(WB_BEAD=acme-g1 WB_SPACE_ROOT="$S" ss i3 startup | sctx)"
+assert_contains "idea: a subtask finds its nearest epic" "$ctx" "Decided: Grand decision."
+ctx="$(WB_BEAD=acme-ep4 WB_SPACE_ROOT="$S" ss i4 startup | sctx)"
+assert_contains "idea: a session on the epic itself gets its decisions" "$ctx" "Decided: Grand decision."
+assert_eq "idea: ... and its why only once" "$(printf '%s' "$ctx" | grep -o 'The grand why.' | wc -l | tr -d ' ')" "1"
+ctx="$(WB_BEAD=acme-zz WB_SPACE_ROOT="$S" ss i5 startup | sctx)"
+assert_not_contains "idea: a bead with no epic gets no write-back" "$ctx" "--append-notes"
+printf '%s' '{"bead":"acme-e3","title":"x","root":"'"$S"'","since":"x","done":false,"named":null}' > "$WB_STATE_DIR/sessions/i6.json"
+setstatus acme-e3 closed
+c="$(WB_TODAY=2026-12-04 ptu i6 'bd close acme-e3' | pctx)"
+assert_contains "idea: close-out asks for the write-back first" "$c" "bd update acme-ep --design"
+sed 's/"done": *true/"done":false/' "$WB_STATE_DIR/sessions/i6.json" > "$T/i6" && mv "$T/i6" "$WB_STATE_DIR/sessions/i6.json"
+c="$(WB_WORKTREE="$T/wt" ptu i6 'bd close acme-e3' | pctx)"
+assert_contains "idea: ... in a worktree too" "$c" "bd update acme-ep --append-notes"
+printf '%s' '{"bead":"acme-s1","title":"x","root":"'"$S"'","since":"x","done":false,"named":null}' > "$WB_STATE_DIR/sessions/i7.json"
+assert_contains "idea: ... and when the epic looks finished" "$(ptu i7 'bd close acme-s1' | pctx)" "bd update acme-ep2 --append-notes"
+printf '%s' '{"bead":"acme-g1","title":"x","root":"'"$S"'","since":"x","done":false,"named":null}' > "$WB_STATE_DIR/sessions/i8.json"
+setstatus acme-g1 closed
+c="$(ptu i8 'bd close acme-g1' | pctx)"
+assert_contains "idea: a subtask's close-out writes back to the nearest epic" "$c" "bd update acme-ep4 --append-notes"
+assert_not_contains "... not to its parent task" "$c" "bd update acme-gt --"
+setstatus acme-e3 open
+
 assert_eq "failed tool: silent" "$(ptu p6 'bd update acme-x1y --claim' '' 1)" ""
 assert_eq "create without --claim: silent" "$(ptu p6 'bd create --silent --title t' 'acme-q9z')" ""
 assert_eq "no space root: silent" "$(env -u WB_SPACE_ROOT bash -c "$(declare -f ptu j); HOOK='$HOOK'; ptu p7 'bd update acme-x1y --claim'")" ""
