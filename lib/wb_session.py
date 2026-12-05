@@ -309,6 +309,42 @@ def _segments(cmd):
         yield seg
 
 
+# Commands that wait minutes (wb-ship waits for CI) block a session when Claude runs them in
+# the foreground, and hit its 10-minute command ceiling. The pre-tool-use hook runs any Bash
+# call that invokes one in the background instead. wb-ship always; a user adds their own
+# long commands, one name per line, in background-commands next to spaces.toml.
+BACKGROUND_ALWAYS = ("wb-ship",)
+
+
+def background_file():
+    cfg = os.environ.get("WORKBENCH_CONFIG") or os.path.expanduser("~/.config/workbench/spaces.toml")
+    return os.path.join(os.path.dirname(cfg), "background-commands")
+
+
+def background_names():
+    names = set(BACKGROUND_ALWAYS)
+    try:
+        with open(background_file()) as f:
+            for line in f:
+                line = line.split("#", 1)[0].strip()
+                if line and "/" not in line and not line.startswith("-"):
+                    names.add(line)
+    except OSError:
+        pass
+    return names
+
+
+def invokes(cmd, names):
+    """The first of names that a Bash command line runs as a command (not as text in an echo,
+    a grep or a quoted argument), or None."""
+    for seg in _segments(cmd or ""):
+        while seg and re.fullmatch(r"\w+=.*", seg[0]):  # FOO=1 wb-ship
+            seg = seg[1:]
+        if seg and os.path.basename(seg[0]) in names:
+            return os.path.basename(seg[0])
+    return None
+
+
 def parse(cmd):
     """[("claim", ids) | ("close", ids) | ("create-claim", [])] for each bd
     command in a Bash command line that claims, closes or creates-and-claims."""
