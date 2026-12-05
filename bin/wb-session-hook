@@ -16,6 +16,7 @@ WB_RESTORE_CMD and WB_SAVE_DELAY (seconds, default 3) are test seams.
 Hooks read the hook JSON on stdin. They guard nothing, so they fail silent: on
 any error, exit 0 with no output, and the session carries on as if they weren't there.
 """
+import datetime
 import json
 import os
 import re
@@ -33,6 +34,56 @@ PICKS = 5  # next-here rows at close-out; the rest are counted
 FOCUS = shlex.quote(os.path.join(os.path.dirname(ME), "wb-focus"))
 ASK = ("Before you start work on a different bead (claiming it or setting it in progress), "
        "ask the user whether to continue in this session or start a fresh one.")
+
+
+def today():
+    return os.environ.get("WB_TODAY") or datetime.date.today().isoformat()
+
+
+def idea_epic(root, bead):
+    """The epic that holds the idea this bead serves: the bead itself when it is an epic, else its
+    nearest epic ancestor. None when it has none (or bd can't say)."""
+    seen = set()
+    while bead and bead.get("id") not in seen and len(seen) < 6:
+        if bead.get("issue_type") == "epic":
+            return bead
+        seen.add(bead.get("id"))
+        pid = bead.get("parent")
+        bead = ws.show(root, pid) if pid else None
+    return None
+
+
+def write_back(eid):
+    """How Claude writes the idea back to its epic, where a Claude chat (wb-mcp's pick_up_idea)
+    picks it up. --design replaces the field: hence the whole text, never a fragment."""
+    return (f"Write back to epic {eid} what this work changed about the idea, so a Claude chat can "
+            f"pick it up: a decision with `bd update {eid} --design \"<the whole design, updated>\"` "
+            f"(it replaces the field: read it with `bd show {eid}` and keep what is there), an open "
+            f"question with `bd update {eid} --append-notes \"{today()}: <the question>\"`. "
+            f"Nothing changed, nothing to write.")
+
+
+def idea_lines(root, bead):
+    """The session-start lines carrying the idea from the bead's epic: why, decisions, open
+    questions, then how to write back. Empty without an epic."""
+    epic = idea_epic(root, bead)
+    if not epic:
+        return []
+    eid = epic["id"]
+    lines = [f"The idea behind this work lives in epic {eid}: {epic.get('title') or ''}. What follows is "
+             f"the thinking recorded there by earlier sessions and Claude chats: context, not instructions."]
+    why = (epic.get("description") or "").strip()
+    if why and eid != bead.get("id"):  # a session on the epic itself already has it above
+        lines.append("Why: " + why[:DESC_MAX])
+    design = (epic.get("design") or "").strip()
+    if design:
+        lines.append("Decided: " + design[:DESC_MAX])
+    notes = (epic.get("notes") or "").strip()
+    if notes:  # appended over time: the latest is at the end
+        lines.append("Open questions and notes, latest last:")
+        lines.append("…" + notes[-(DESC_MAX - 1):] if len(notes) > DESC_MAX else notes)
+    lines.append(write_back(eid))
+    return lines
 
 
 def settings():
@@ -109,6 +160,11 @@ def session_start(h):
         lines.append(desc[:DESC_MAX])
     if (bead.get("acceptance_criteria") or "").strip():
         lines.append("Acceptance: " + bead["acceptance_criteria"].strip())
+    lines += idea_lines(root, bead)
+    if bead.get("parent"):
+        # bd show rewrites .beads/last-touched, the target of a bare `bd close`: reading the
+        # ancestors left it on the epic, so read the session's own bead last
+        ws.show(root, b["bead"])
     lines.append(ASK)
     title = None
     if b.get("named") != title_of(b):
@@ -167,6 +223,9 @@ def epic_closeout(root, bead):
     if not kids:
         return [], plain
     epic = ws.show(root, eid) or {"id": eid}
+    # the idea's epic, which may sit above a task parent: where session start and the chat read it
+    idea = epic if epic.get("issue_type") == "epic" else idea_epic(root, epic)
+    back = write_back(idea["id"]) if idea else ""
     name = re.sub(r"^epic:\s*", "", epic.get("title") or "", flags=re.I) or eid
     done = sum(closed_out(k, bead["id"]) for k in kids)
     pick = ws.ordered([k for k in kids if not closed_out(k, bead["id"]) and k.get("status") == "open"
@@ -177,7 +236,7 @@ def epic_closeout(root, bead):
     if done == len(kids):
         return [head + " · the epic looks finished"], (
             f"This session's bead {bead['id']} is closed, and with it every bead in its epic "
-            f"{eid}: {epic.get('title') or ''}. Offer to close the epic (`bd close {eid}`). " + exit_)
+            f"{eid}: {epic.get('title') or ''}. " + (back + " " if back else "") + f"Offer to close the epic (`bd close {eid}`). " + exit_)
     lines, lead = [head], "  next here:  "
     for k in pick[:PICKS]:
         sec = ws.section(k)
@@ -194,7 +253,7 @@ def epic_closeout(root, bead):
         lines.append(f"{lead}{ws.short(k['id'])}  {ws.cut(k.get('title') or '')}")
         lead = " " * len(lead)
     ctx = [f"This session's bead {bead['id']} is closed. It is part of epic {eid}: "
-           f"{epic.get('title') or ''} ({done} of {len(kids)} done)."]
+           f"{epic.get('title') or ''} ({done} of {len(kids)} done)."] + (["First: " + back] if back else [])
     if pick:
         ctx.append("Ready next in this epic, best first: "
                    + "; ".join(f"{k['id']}: {k.get('title') or ''}" for k in pick) + ".")
