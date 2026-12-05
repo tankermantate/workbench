@@ -1,5 +1,5 @@
 """Which Claude sessions are live, and Claude's own record of each: shared by wb-tabs,
-wb-restore and wb-tidy. Reads ps (WB_PS fakes it) and <claude config>/sessions/<pid>.json, nothing else.
+wb-restore, wb-tidy and end-session (sessions-in). Reads ps (WB_PS fakes it) and <claude config>/sessions/<pid>.json, nothing else.
 Spec: docs/specs/2026-11-05-tabs-view-design.md
 """
 import json
@@ -75,3 +75,31 @@ def sessions(space_rows, unknown=None):
         elif unknown is not None:
             unknown.append(pid)
     return found
+
+
+def sessions_in(path, space_rows):
+    """(pids of the live sessions whose folder is in path, None) or ([], why) when that can't be told."""
+    unknown = []
+    live = sessions(space_rows, unknown)
+    if live is None:
+        return [], "can't read the process table, so can't tell whether a Claude session is open in it"
+    if unknown:
+        return [], (f"{len(unknown)} open Claude session(s) have no record in any known config dir "
+                    f"(pids {', '.join(map(str, unknown))}), so can't tell whether one is open in it")
+    path = os.path.realpath(path)
+    return [pid for pid, j in live if isinstance(j.get("cwd"), str)
+            and (c := os.path.realpath(j["cwd"])) and (c == path or c.startswith(path + os.sep))], None
+
+
+if __name__ == "__main__":
+    # `wb_live.py sessions-in PATH` for end-session: exit 0 none open, 1 one is (its pids printed), 2 can't tell (why)
+    import sys
+    import wb_space
+    if len(sys.argv) != 3 or sys.argv[1] != "sessions-in":
+        sys.exit("usage: wb_live.py sessions-in PATH")
+    pids, why = sessions_in(sys.argv[2], wb_space.rows())
+    if why:
+        print(why)
+        sys.exit(2)
+    print(" ".join(map(str, pids)))
+    sys.exit(1 if pids else 0)

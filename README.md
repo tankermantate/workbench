@@ -170,7 +170,8 @@ conversation. Worktrees whose pull request merges after you've left show up on t
 screen as `✦ 2 finished worktrees, tidy?`, which runs `wb-tidy`.
 
 `end-session` refuses while the worktree has uncommitted or unpushed work, while the space's
-`before_end` hook fails, or when no space in your config claims the repo (`--no-space` goes ahead
+`before_end` hook fails, while a Claude session is open in it (the launcher removes it when that
+session exits), or when no space in your config claims the repo (`--no-space` goes ahead
 anyway). `--force` skips those checks and keeps the branch. A merged branch is deleted; an
 unmerged one is kept. A branch squash-merged through a pull request counts as merged when `gh`
 says the pull request's head is the worktree's HEAD, so a squash merge needs no `--force`. Either way it appends a note to the session's bead saying what happened,

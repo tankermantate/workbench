@@ -25,6 +25,16 @@ assert_not_contains "terminal listed in config passes" "$(blockers TERM_PROGRAM=
 out="$(cd "$T/repo" && env -u CLAUDECODE TERM_PROGRAM=Apple_Terminal SHLVL=0 zsh -f -c "source '$REPO/shell/workbench.zsh'; _wb_autolaunch_blockers; print -l -- \$reply")"
 assert_not_contains "inside a git repo passes: Cmd-T tabs open in the worktree" "$out" "git_repo"
 
+# A tab Terminal opened in a deleted folder (a worktree removed under it, wb-0im): launch moves to ~
+# first, so the bash helpers it runs don't each print getcwd/chdir errors.
+# Terminal starts each tab as bash -c 'exec zsh', so the tab's own first shell-init line can't be helped.
+mkdir -p "$T/home" "$T/doomed/sub"   # as a worktree: the tab is in its project subfolder
+out="$(cd "$T/doomed/sub" && rm -rf "$T/doomed" && HOME="$T/home" zsh -f -c "source '$REPO/shell/workbench.zsh'
+  _wb_main() { print PWD-IS-\$PWD; env -u PWD /bin/bash -c 'x=\$(cd /tmp && pwd)' }; launch" 2>&1)"
+assert_contains "deleted folder: launch moves to ~" "$out" "PWD-IS-$T/home"
+assert_not_contains "deleted folder: no getcwd errors from helpers" "$out" "getcwd"
+assert_not_contains "deleted folder: no chdir errors from helpers" "$out" "chdir"
+
 # True positive in a real pty: first prompt runs launch once (stubbed).
 cat > "$T/zdot/.zshrc" <<EOF
 source '$REPO/shell/workbench.zsh'
