@@ -4,6 +4,11 @@ What changed for you in each workbench release. Update with `wb-update`.
 
 ## Unreleased
 
+- When a session's bead closes, it shows what's ready next the same way every time: the ready
+  beads in that bead's epic, then the rest of the space's, each with its full id. Say "open <id>"
+  to start one in a new tab. Beads waiting on another are shown as waiting, never offered. Run
+  `wb-next` yourself any time.
+
 - New tabs no longer start in a deleted folder with a screenful of `getcwd`/`chdir` errors.
   `end-session` now keeps a worktree while a Claude session is open in it (the launcher removes
   it when that session exits; `--force` still removes it), so a session can't delete the folder

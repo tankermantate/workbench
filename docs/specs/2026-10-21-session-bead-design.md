@@ -69,6 +69,11 @@ What the user said:
      the epic looks finished and offers to close it. A bead with no epic gets none of this: that work
      is over, and the next session starts fresh.
 
+   - **Whatever the bead, Claude then runs `wb-next <bead-id>`** and puts its readout in the reply:
+     the ready beads in the epic, then the space's other ready beads, each by full id, so the
+     choice reads the same in every session (launcher spec, "What's next: `wb-next`"). Saying
+     "open <id>" has Claude run `wb-open <id>`: a new tab already in a session on it.
+
    Workbench can't shut the session itself: as far as the Claude Code docs show, no hook can end an
    interactive session or clear its context. So the session says it's done, and you close it.
    If Claude claims another bead in a session whose bead is done, it still asks "continue here or
