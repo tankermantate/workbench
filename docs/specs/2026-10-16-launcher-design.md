@@ -288,12 +288,17 @@ when you say "open <bead-id>" (its bead's context names the command), or you typ
 `! wb-open <bead-id>`. The session you ask from is untouched. It checks the bead first, with the
 same `wb-backlog locate` as `launch <bead-id>`, so an unknown, ambiguous or closed bead refuses in
 the asking session before any tab opens. Then it writes the bead to
-`~/.local/state/workbench/open/queue/` (`WB_OPEN_DIR`) and asks for a tab. The new tab's first
-prompt claims the bead (`wb-open claim`, an atomic rename, so two tabs never share one) and runs
-`launch <bead-id>`, after a `wb-restore` ticket and before the launcher. A bead no tab claims within
-60 seconds of the tab being asked for (after any permission dialog) is dropped, so a later tab never
-starts on it by surprise. With `WORKBENCH_NO_LAUNCH` set, no new tab would run the launcher, so
-`wb-open` refuses.
+`~/.local/state/workbench/open/queue/` (`WB_OPEN_DIR`), pending, and asks for a tab. Terminal answers
+with the new tab's tty, and the bead is addressed to that tab alone: its first prompt claims it
+(`wb-open claim $TTY`, an atomic rename) and runs `launch <bead-id>`, before any `wb-restore` ticket
+and the launcher. A tab on another tty never takes it, so a tab you open while a permission dialog is
+up can't take the bead or expire it, and after a restart wb-open's tab starts its bead rather than
+resuming a restored session. While a bead is still pending a new tab waits up to 3 seconds for it, in
+case it is the one Terminal is about to name. `wb-open` waits up to 10 seconds (`WB_OPEN_WAIT`) for
+its tab to take the bead; if it doesn't, `wb-open` takes it back, says to run `launch <bead-id>` in
+that tab and exits 1, instead of reporting a session that never started. A ticket no tab took within
+60 seconds is dropped, because macOS reuses tty names and a later tab must not start on it by
+surprise. With `WORKBENCH_NO_LAUNCH` set, no new tab would run the launcher, so `wb-open` refuses.
 
 Terminal's scripting makes only windows (`do script`), so the tab is System Events pressing Cmd-T
 once Terminal is frontmost. That needs Accessibility for Terminal, once, and Automation for

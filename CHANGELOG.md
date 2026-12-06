@@ -4,6 +4,11 @@ What changed for you in each workbench release. Update with `wb-update`.
 
 ## Unreleased
 
+- `wb-open`'s bead goes only to the tab it opened. A tab you open meanwhile, or one resuming a
+  session after a restart, no longer takes the bead or lets it expire. When the new tab doesn't
+  start the session, `wb-open` says so, and tells you to run `launch <id>` there, instead of
+  reporting success.
+
 - When a session's bead closes, it shows what's ready next the same way every time: the ready
   beads in that bead's epic, then the rest of the space's, each with its full id. Say "open <id>"
   to start one in a new tab. Beads waiting on another are shown as waiting, never offered. Run
