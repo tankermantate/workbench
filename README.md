@@ -134,15 +134,22 @@ changes or isn't on a branch. `wb-update --version` prints the installed version
   (`--json` to make one without asking). An existing folder is `wb-setup`'s job.
 - **A bead already claimed in a worktree:** the launcher offers to resume it there
   (`claude --continue`).
-- **Labels the work screen reads:** `wave:1` and `wave:2` put a bead under NOW and NEXT;
-  `icebox` puts it in a last section and out of the open count, whatever its wave. A claimed bead
-  untouched for over 7 days shows `idle 23d`, so a forgotten session stands out.
+- **Labels the work screen reads:** `wave:1` and `wave:2` put a bead under *this week* and *up
+  next*; `icebox` puts it in a last section, *someday*, and out of the open count, whatever its
+  wave. A claimed bead untouched for over 7 days shows `untouched 23d`, so a forgotten session
+  stands out.
+- **Rows:** each row is a bead's title, then its epic, dim; the id and the rest are in the detail
+  pane. Priority shows only through the order, except P0, which says `urgent`.
 - **Blocked beads:** a bead with an open blocker (`bd dep add`, or `add_dependency` from Claude)
-  is marked `⊘` (a claimed one keeps `◐`) and ends with `blocked by 4, 1`. Its detail pane lists
-  each open blocker under `blocked by:`, and the beads waiting on it under `blocks:`.
-- **Start here:** beads flagged `attention` (due soon, or neglected and protected) come first, up to five then `+N more need attention`, shown even in a short backlog; a long backlog then opens with its top three ready beads and why each was picked
-  (a fresh claim, NOW/NEXT, priority, a "Done when" line, what it unblocks), then how many beads
-  were created and closed in the last 30 days.
+  is marked `⊘` (a claimed one keeps `◐`) and ends with what it waits on (`waits on Setup`, or
+  `waits on 2 tasks`). Its detail pane lists each open blocker under `blocked by:`, and the beads
+  waiting on it under `blocks:`.
+- **To decide, then start here:** every bead flagged `attention` (due soon, or neglected and
+  protected) comes first, under *to decide*, ending with what to decide; a long backlog then has
+  *start here*, its top three ready beads and why each was picked (a fresh claim, this week / up
+  next, a "Done when" line, what it unblocks). Each bead shows once: the sections after skip the
+  ones already shown. The header line counts open beads and those added and done in the last 30
+  days.
 
 It stays closed inside Claude, in a nested shell, in an IDE's terminal (only Apple Terminal and
 terminals listed in `[launcher].terminals` count), and when `WORKBENCH_NO_LAUNCH=1` is set.

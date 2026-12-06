@@ -14,12 +14,16 @@ spaces.tsv (wb-spaces output).
                                `wb-tidy --count` says, into TMP/tidy
   wb-ui render-work TMP INDEX [QUERY]
                                screen 2 lines: kind, id, worktree, header, text
-                               (sep and msg rows have an empty id, so the
-                               preview shows nothing for them); review and strategy
+                               (hdr, sep and msg rows have an empty id, so the
+                               preview shows nothing for them). The first line is
+                               always the hdr row (fzf's --header-lines=1): open tasks
+                               and the 30-day flow. Review and strategy
                                rows (wb-groom status; ✦ start a plan for a beads space never
-                               groomed) follow ✦ something new; start here
-                               (flagged beads, wb-backlog's picks, then the 30-day flow) comes
-                               first; reads bd and keeps what it read in
+                               groomed) follow ✦ something new; then to decide (every
+                               flagged bead, with what to decide), start here (wb-backlog's
+                               picks), this week, up next, everything else, someday, each
+                               bead once. A row is its title, its epic dim, then tags; the
+                               id is in the preview. Reads bd and keeps what it read in
                                TMP/work.<INDEX>.json
   wb-ui filter-work TMP INDEX QUERY
                                the same lines from that copy, narrowed to beads
@@ -269,7 +273,6 @@ def fill_counts(tmp):
 
 def render_work(tmp, index, query=""):
     s = spaces(tmp)[int(index) - 1]
-    print("new\t-\t-\t\t✦ something new", flush=True)
     work = {"rows": [], "msg": None, "flow": None, "rituals": []}
     if s["beads"] != "false":
         flow = os.path.join(tmp, f"flow.{index}")
@@ -291,21 +294,24 @@ def render_work(tmp, index, query=""):
     # After the read: a first plan is offered only where grooming could run, a store that reads
     # (most if-present spaces have none).
     work["rituals"] = ritual_rows(s["label"], s["beads"] != "false" and work["msg"] is None)
-    print_rituals(work, query)
     path = os.path.join(tmp, f"work.{index}.json")
     with open(path + ".part", "w") as f:  # write-then-rename: a keystroke's filter-work may be reading it
         json.dump(work, f, ensure_ascii=False)
     os.replace(path + ".part", path)
+    print_header(work)
+    print("new\t-\t-\t\t✦ something new", flush=True)
+    print_rituals(work, query)
     print_work(tmp, work, query)
 
 
 def filter_work(tmp, index, query):
-    print("new\t-\t-\t\t✦ something new", flush=True)
     try:
         with open(os.path.join(tmp, f"work.{index}.json")) as f:
             work = json.load(f)
     except (OSError, ValueError):
         work = {"rows": [], "msg": MESSAGES[23]}
+    print_header(work)
+    print("new\t-\t-\t\t✦ something new", flush=True)
     print_rituals(work, query)
     print_work(tmp, work, query)
 
@@ -316,39 +322,50 @@ def print_rituals(work, query):
             print(r)
 
 
+def print_header(work):
+    """The screen's header line, always printed first, even empty: fzf takes the first
+    line as its header (--header-lines=1), so nothing else may ever be first. It's a
+    line of the list, not --header, because the flow is only known once bd is read."""
+    parts = []
+    if work.get("rows"):
+        n = sum(r[4] != "ICEBOX" for r in work["rows"])
+        parts.append(f"{n} open task{'' if n == 1 else 's'}")
+    if work.get("flow"):
+        parts.append(work["flow"])
+    print("hdr\t\t-\t\t" + " · ".join(parts), flush=True)
+
+
 def print_work(tmp, work, query):
     if work["msg"]:
         print(f"msg\t\t-\t{work['msg']}\t")
         return
     rows = work["rows"]
-    # a space with no epics gets no empty column; ids pad to the longest
-    # ("abcd.12", a sub-epic's child), so the columns after them line up
-    layout = {"epics": any(r[8] != "-" for r in rows), "idw": max([6] + [len(r[1]) for r in rows])}
+    layout = row_layout(rows)
     pats = wb_search.patterns(query)
     if pats:
         print_matches(tmp, rows, pats, layout)
         return
-    picks = sorted((r for r in rows if r[10] != "-"), key=lambda r: int(r[10].split(" ", 1)[0]))
-    # flagged beads lead and are never capped away: the rest are counted, not hidden
-    # (every bead is still in its own section below)
+    # Each bead once: to decide (every flagged bead, uncapped, since a bead left out here
+    # is shown nowhere), then the picks, then the sections without the rows already shown.
     flagged = sorted((r for r in rows if r[11] != "-"), key=lambda r: int(r[11].split(" ", 1)[0]))
-    if flagged or picks:
+    picks = sorted((r for r in rows if r[10] != "-" and r[11] == "-"), key=lambda r: int(r[10].split(" ", 1)[0]))
+    if flagged:
+        print(f"sep\t\t-\t── to decide · {len(flagged)} ──\t")
+        for r in flagged:
+            print_row(r, (), layout, r[11].split(" ", 1)[1], mark="!")
+    if picks:
         print("sep\t\t-\t── start here ──\t")
-        for r in flagged[:ATTENTION_SHOWN]:
-            print_row(r, (), layout, "! " + r[11].split(" ", 1)[1])
-        if len(flagged) > ATTENTION_SHOWN:
-            print(f"msg\t\t-\t+{len(flagged) - ATTENTION_SHOWN} more need attention\t")
         for r in picks:
-            print_row(r, (), layout, r[10].split(" ", 1)[1])
-        if work.get("flow"):
-            print(f"msg\t\t-\t{work['flow']}\t")
-    waves = any(r[4] != "-" for r in rows)
-    current = None
-    for r in rows:
-        if (waves or picks or flagged) and r[4] != current:
-            current = r[4]
-            print(f"sep\t\t-\t── {SECTIONS.get(current, current)} ──\t")
-        print_row(r, (), layout)
+            print_row(r, (), layout, pick_words(r[10].split(" ", 1)[1]))
+    shown = {r[0] for r in flagged + picks}
+    rest = [r for r in rows if r[0] not in shown]
+    headed = any(r[4] != "-" for r in rows) or bool(shown)
+    for sect in dict.fromkeys(r[4] for r in rest):  # backlog order, each section once
+        group = [r for r in rest if r[4] == sect]
+        if headed:
+            print(f"sep\t\t-\t── {SECTIONS.get(sect, sect)} · {len(group)} ──\t")
+        for r in group:
+            print_row(r, (), layout)
 
 
 def print_matches(tmp, rows, pats, layout):
@@ -369,7 +386,7 @@ def print_matches(tmp, rows, pats, layout):
         if n:
             (every if n == len(pats) else some).append(r)
     if not every and not some:
-        print("msg\t\t-\t(no beads match)\t")
+        print("msg\t\t-\t(no tasks match)\t")
     elif len(pats) == 1:
         print(f"msg\t\t-\t{len(every)} match\t")
     else:
@@ -382,17 +399,32 @@ def print_matches(tmp, rows, pats, layout):
             print_row(r, pats, layout)
 
 
-ATTENTION_SHOWN = 5
-EPIC_W, DIM = 20, "\033[2m"
-SECTIONS = {"-": "everything else", "ICEBOX": "icebox"}  # dividers; NOW and NEXT as they are
+EPIC_W, TITLE_W, DIM = 20, 50, "\033[2m"
+SECTIONS = {"NOW": "this week", "NEXT": "up next", "-": "everything else", "ICEBOX": "someday"}
+# a pick's reasons (wb-backlog picks()) in the screen's words; priorities show only through order
+PICK_WORDS = {"resume": "in progress", "NOW": "this week", "NEXT": "up next"}
+
+
+def pick_words(why):
+    return " · ".join(PICK_WORDS.get(w, w) for w in why.split(" · ") if not re.fullmatch(r"P[\d-]+", w))
+
+
+def row_layout(rows):
+    """A space with no epics gets no epic column, and no padded titles; otherwise titles
+    pad to the longest (at most TITLE_W) so the epics after them line up."""
+    epics = any(r[8] != "-" for r in rows)
+    return {"epics": epics, "titlew": min(TITLE_W, max([0] + [len(r[5]) for r in rows])) if epics else 0,
+            "titles": {r[1]: r[5] for r in rows}}  # short id -> title, for what a blocked row waits on
+
+
+def cut(t, w):
+    return t[:w - 1] + "…" if len(t) > w else t
 
 
 def epic_cell(ptitle, pats):
-    """The parent's title, cut to a fixed width so the bead titles after it
+    """The parent's title, cut to a fixed width so the tags after it
     line up; dim, since the bead's own title is what the row is about."""
-    t = "" if ptitle == "-" else re.sub(r"^epic:\s*", "", ptitle, flags=re.I)
-    if len(t) > EPIC_W:
-        t = t[:EPIC_W - 1] + "…"
+    t = cut("" if ptitle == "-" else re.sub(r"^epic:\s*", "", ptitle, flags=re.I), EPIC_W)
     pad = " " * (EPIC_W - len(t))
     if not t:
         return pad
@@ -400,17 +432,32 @@ def epic_cell(ptitle, pats):
     return DIM + wb_search.highlight(pats, t).replace(wb_search.END, wb_search.END + DIM) + pad + wb_search.END
 
 
-def print_row(r, pats, layout, why=None):
-    bid, short, mark, prio, _sect, title, _parent, wt, ptitle, idle, _pick, _attn, until, waits = r
-    kind = "claimed" if mark == "◐" else "open"
-    pad = " " * (layout["idw"] - len(short))  # padded outside the highlight, so columns stay aligned
-    epic = f"{epic_cell(ptitle, pats)}  " if layout["epics"] else ""
-    print(f"{kind}\t{bid}\t{wt}\t\t{mark} {wb_search.highlight(pats, short)}{pad} {prio}  "
-          f"{epic}{wb_search.highlight(pats, title)}"
-          + ("" if idle == "-" else f"  {DIM}idle {idle}d{wb_search.END}")
-          + ("" if until == "-" else f"  {DIM}deferred until {until}{wb_search.END}")
-          + ("" if waits == "-" else f"  {DIM}{'blocked' if waits == 'blocked' else 'blocked by ' + waits}{wb_search.END}")
-          + (f"  {DIM}{why}{wb_search.END}" if why else ""))
+def waits_text(waits, titles):
+    if waits == "blocked":
+        return "blocked"
+    ids = waits.split(",")
+    if len(ids) == 1 and ids[0].strip() in titles:
+        return "waits on " + cut(titles[ids[0].strip()], 30)
+    return f"waits on {len(ids)} task{'' if len(ids) == 1 else 's'}"
+
+
+def print_row(r, pats, layout, why=None, mark=None):
+    bid, short, smark, prio, _sect, title, _parent, wt, ptitle, idle, _pick, _attn, until, waits = r
+    kind = "claimed" if smark == "◐" else "open"
+    text = title
+    if layout["titlew"]:  # cut and padded outside the highlight, so columns stay aligned
+        text = cut(title, layout["titlew"])
+        text = wb_search.highlight(pats, text) + " " * (layout["titlew"] - len(text))
+        text += f"  {epic_cell(ptitle, pats)}"
+    else:
+        text = wb_search.highlight(pats, text)
+    tags = (["urgent"] if prio == "P0" else []) + [DIM + t + wb_search.END for t in (
+        ([why] if why else [])
+        + ([] if idle == "-" else [f"untouched {idle}d"])
+        + ([] if until == "-" else [f"deferred until {until}"])
+        + ([] if waits == "-" else [waits_text(waits, layout.get("titles", {}))]))]
+    # a row with no tags ends at its title or epic, not in the epic column's padding
+    print(f"{kind}\t{bid}\t{wt}\t\t{mark or smark} " + (text + "".join("  " + t for t in tags) if tags else text.rstrip(" ")))
 
 
 def main(argv):

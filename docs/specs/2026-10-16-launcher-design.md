@@ -52,28 +52,43 @@ you are working before deciding what to do in it.
 ### Screen 2: work
 
 ```
- Acme  ›  ✦ something new
-         ── start here ──
-         ◐ m7d1  P1  Reconcile the mill's July statement  resume · P1
-         ○ k7m2  P1  Supplier invoices arrive without a purchase order number  NOW · P1 · shape first
-         ○ q4n8w P1  Customer portal must show the promised delivery date …  NEXT · P1 · unblocks 2
-         last 30 days: +74 · 244 created, 170 closed
-         ── NOW ──
-         ○ k7m2  P1  Supplier invoices arrive without a purchase order number
-         ── NEXT ──
-         ○ q4n8w P1  Customer portal must show the promised delivery date …
-         ── everything else ──
-         ◐ m6c3  P2  Import supplier refs  idle 23d
+ Acme ›
+   type to search titles and descriptions · enter: start a session · ctrl-r: re-read · esc: plain shell
+   ○ to do · ◐ in progress · ⊘ blocked · ! to decide
+         412 open tasks · last 30 days: 244 added, 170 done
+         ✦ something new
+ ── to decide · 1 ──
+         ! Sign off the 2027 store terms                       Store terms           draft is ready for your approval
+ ── start here ──
+         ◐ Reconcile the mill's July statement                 Bookkeeping           in progress
+         ○ Supplier invoices arrive without a purchase order…  Getting paid          this week · shape first
+         ○ Customer portal must show the promised delivery…    Customer portal       up next · unblocks 2
+ ── this week · 6 ──
+         ○ Close November's books                              Bookkeeping           urgent
+ ── up next · 15 ──
+         ⊘ Turn on refund webhooks                             Getting paid          waits on Deploy the API
+ ── everything else · 310 ──
+         ◐ Import supplier refs                                                      untouched 23d
          …
-         ── icebox ──
-         ○ t9w1  P3  OCR the paper invoices
+ ── someday · 80 ──
+         ○ OCR the paper invoices
 ```
 
-- **Each row names its epic** (added 2026-10-22): between the priority and the title, a dim column
+- **Plain words, titles first** (changed 2026-12-05, wb-4j1.2; canvas frame "A space's work"): the
+  sections read *to decide*, *start here*, *this week* (`wave:1`), *up next* (`wave:2`),
+  *everything else* and *someday* (`icebox`), each with its count. A row is its mark, its title
+  (cut to 50 with `…` where epics need a column after it), its epic, dim, then its tags, dim: no
+  short id (the preview leads with it, and search still finds it) and no `P<n>`; priority is the
+  order, except P0, which says `urgent`. **Each bead shows once:** the flagged and the picks are
+  left out of the sections after them. The open count and the 30-day flow are the list's first
+  line, which fzf holds as its header (`--header-lines=1`, re-read on every reload); the keys and
+  the marks' legend are fzf's `--header`, not a footer, which older fzf rejects. The numbered menu
+  shows the same lines.
+- **Each row names its epic** (added 2026-10-22; after the title since 2026-12-05): a dim column
   of fixed width (20) holds the bead's direct parent's title, a leading "EPIC:" dropped and a long
   one cut with `…`. Urgency stays the order; the column is so the most urgent work in one epic can
-  be found without scrolling the whole list. A space with no epics gets no column, and ids pad to
-  the longest, so a sub-epic's child (`abcd.12`) doesn't push the columns out of line.
+  be found without scrolling the whole list. A space with no epics gets no column, and titles pad
+  to the longest (at most 50), so the column lines up.
 - **Type to search** every live bead in the space by short id, title, parent's title and description, ignoring case. A word
   of 1-2 letters matches only whole or as a plural ("po": "PO", "POs"); a longer word matches from
   the start of a word ("fab": "fabric"). A count line comes first, then the beads matching every
@@ -94,8 +109,8 @@ you are working before deciding what to do in it.
     account (`<config>/projects/<real path, non-alphanumerics as ->/*.jsonl`), `--continue` would
     only fail, so it starts a fresh session on the bead with the work-on-bead prompt and says so.
   - If it doesn't, the claim is stale, and the launcher shows that rather than guessing.
-- **Blocked beads are marked `⊘`** (added 2026-11-17) and end their row with a dim `blocked by
-  4, 1` (short ids). A blocker is open if bd returned it and it isn't closed: bd leaves closed
+- **Blocked beads are marked `⊘`** (added 2026-11-17) and end their row with a dim `waits on
+  <its blocker's title>`, or `waits on N tasks` for several (until 2026-12-05, `blocked by 4, 1`). A blocker is open if bd returned it and it isn't closed: bd leaves closed
   beads out of a list, and a deferral not yet due is hidden from the screen but still blocks. A
   claimed bead keeps `◐`, which the handoff reads, and still gets the tag.
 - **Order:** `wave:1`, then `wave:2`, then everything else, then the icebox; priority within
@@ -104,7 +119,7 @@ you are working before deciding what to do in it.
   wave, and screen 1 counts it apart from open work (`open 263 · icebox 80 · claimed 14`, or
   `… · icebox 80` after the wave counts). Shelved ideas stay searchable without padding the backlog.
 - **Idle claims** (added 2026-10-22): an in-progress bead not updated for more than 7 days ends its
-  row with a dim `idle 23d`, and screen 1 says `claimed 14 (6 idle)`. These are likely forgotten
+  row with a dim `untouched 23d` (`idle 23d` until 2026-12-05), and screen 1 says `claimed 14 (6 idle)`. These are likely forgotten
   sessions; nothing is changed for you.
 - **Start here** (added 2026-10-23): with more than three live beads outside the icebox, the screen
   opens with up to three picks, so a long backlog says where to begin. Only ready beads are picked:
@@ -112,14 +127,16 @@ you are working before deciding what to do in it.
   the `⊘` mark, so a deferred blocker counts). Ranked by: a
   claim touched in the last 7 days (finish what's in hand), then NOW, NEXT, the rest; priority; a
   done line (acceptance criteria, or a line starting "Done when"); then how many beads it would
-  unblock. Each pick ends with why, dim; one without a done line says `shape first`. The picks are
-  listed again in their own sections, and aren't shown while searching. Fixed rules, so the same
+  unblock. Each pick ends with why, dim, in the screen's words (`in progress`, `this week`, `up
+  next`; no priority); one without a done line says `shape first`. The picks are not listed again
+  in their own sections (since 2026-12-05), and aren't shown while searching. Fixed rules, so the same
   backlog always gives the same picks.
-  Beads labelled `attention` (planning rituals) come first under the divider, even in a backlog of
-  three or fewer: up to five, by priority then id, each ending with its reason, dim, prefixed `! `,
-  then `+N more need attention`. They are never also picks, and each is still listed in its section.
-- **The 30-day flow** (added 2026-10-23): under the picks, one line counts beads created and closed
-  in the last 30 days and the difference. Closed beads need a second bd read, run alongside the
+  Beads labelled `attention` (planning rituals) come first, under their own `to decide · N`
+  divider, even in a backlog of three or fewer: every one (since 2026-12-05; once five, then a
+  count), by priority then id, marked `!` and ending with what to decide, dim. They are never also
+  picks, and are not listed again in their section, so none can be capped out of sight.
+- **The 30-day flow** (added 2026-10-23; on the header line since 2026-12-05): one line counts beads
+  added and done in the last 30 days. Closed beads need a second bd read, run alongside the
   first (about 0.8s more on a 400-bead store); if it fails, the line is left out, never guessed.
 - **Closed beads are hidden, and so are deferred ones until their defer date passes** (changed
   2026-10-23). bd keeps a past-due deferral deferred, and out of `bd ready`, so the launcher brings

@@ -11,7 +11,7 @@
       deferred until (the date a past-due deferral was put off to, or -; see due()),
       blocked by (open blockers' short ids, `blocked` for status blocked with none
       recorded, or -; see statuses()).
-      --flow writes one line, the last FLOW_DAYS' beads created vs closed, to FILE;
+      --flow writes one line, the last FLOW_DAYS' beads added vs done, to FILE;
       nothing when the closed beads can't be read.
       Exits non-zero when there is nothing to list; the code says why (STATES).
   wb-backlog summary ROOT      one line of counts for screen 1; always exits 0
@@ -298,9 +298,8 @@ def write_flow(path, data, closed):
     made = sum(map(new, data)) + sum(map(new, closed))
     if not made and not closed:
         return  # nothing to say (or a store without timestamps)
-    net = made - len(closed)
     with open(path + ".part", "w") as f:
-        f.write(f"last {FLOW_DAYS} days: {'+' if net > 0 else ''}{net} · {made} created, {len(closed)} closed\n")
+        f.write(f"last {FLOW_DAYS} days: {made} added, {len(closed)} done\n")
     os.replace(path + ".part", path)
 
 

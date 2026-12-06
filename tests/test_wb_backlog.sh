@@ -345,7 +345,7 @@ json.dump([{"id": f"fc-{i}", "title": "t", "status": "closed", "created_at": ago
            for i, d in enumerate([2, 40])], open(sys.argv[1] + "/closed", "w"))
 EOF
 "$WB" list "$T/store" --flow "$T/flow" >/dev/null
-assert_eq "flow: created in 30 days (open or since closed) vs closed" "$(cat "$T/flow")" "last 30 days: +2 · 4 created, 2 closed"
+assert_eq "flow: created in 30 days (open or since closed) vs closed" "$(cat "$T/flow")" "last 30 days: 4 added, 2 done"
 reset_bd; cp "$FX/plain.json" "$FAKE_BD_DIR/stdout"; rm -f "$T/flow"
 "$WB" list "$T/store" --flow "$T/flow" >/dev/null
 if [ ! -e "$T/flow" ]; then ok "flow: nothing created or closed, nothing to say"; else bad "flow: wrote $(cat "$T/flow")"; fi
