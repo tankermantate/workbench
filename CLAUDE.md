@@ -34,7 +34,7 @@ The managed Beads block is task-tracking guidance, not permission to override re
 
 ## This Repository's Profile: Team-maintainer, Branches and Pull Requests
 
-This repository opts in to the Team-maintainer profile: agents commit finished, tested work when they close a bead, push the session's branch and open a pull request. `main` changes only through a merged pull request with green CI (GitHub enforces it); merging is the owner's call, on GitHub: `wb-ship` pushes, opens the pull request, waits for CI and reports, and never merges. This is the "repository profile" bd's conservative default defers to, so it overrides `bd prime`'s "Git authority: no git operations" line. A current "do not commit" from the user still wins.
+This repository opts in to the Team-maintainer profile: agents commit finished, tested work when they close a bead, push the session's branch and open a pull request. `main` changes only through a merged pull request with green CI (a ruleset on `main` requires the `tests` check). Each pull request from this repo merges itself once `tests` passes (`.github/workflows/automerge.yml` turns on GitHub's auto-merge); the label `hold` keeps one open. `wb-ship` pushes, opens the pull request, waits for CI and reports, and never merges; neither do you. This is the "repository profile" bd's conservative default defers to, so it overrides `bd prime`'s "Git authority: no git operations" line. A current "do not commit" from the user still wins.
 
 Every session works on its own branch in its own worktree: the workbench space has `worktrees = true`, so the launcher and `new-session` make one. If you find yourself on `main` in the main checkout, don't commit there: make a worktree with `new-session <bead-id>` and carry the work over.
 
@@ -46,7 +46,7 @@ Closing a bead, in order. Stop at the first failure and report it; don't commit 
 4. One commit per bead on the session's branch (never `main`), message `<type>: <summary> (<bead-id>)` like `git log`, a body saying why, and the co-author trailer.
 5. `scripts/check-leaks.sh`: clean, the bead db included (with a remote set, a bead-db finding fails too). If the new commit leaks, `git reset --soft HEAD~1`, fix it, commit again.
 6. `git push -u origin HEAD`, then `gh pr create --fill` (or add commits to the branch's open pull request). Never push when step 5 found anything. If a push is rejected, stop and report it; don't pull, rebase or force.
-7. Hand off: the commit hash, test and leak results, the pull request link, what's left open. Once the owner merges it, `end-session` removes the worktree.
+7. Hand off: the commit hash, test and leak results, the pull request link, what's left open. Once it merges itself on green, `end-session` removes the worktree.
 
 Never: commit or push to `main`, `bd dolt push` (the bead db stays local; `no-push` is on), a force push, amend, rebase or force anything already pushed, `--no-verify`, merge a pull request yourself unless the owner asks, or a commit with failing tests.
 
