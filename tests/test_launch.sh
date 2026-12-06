@@ -125,14 +125,43 @@ assert_eq "filter-work: a bead's short id is still searched" "$(rows "$out")" "h
 assert_eq "filter-work: a match on the id shows the id, highlighted" "$(row "$out" fab-7)" $'○ \e[2m\e[1;33m7\e[0m\e[2m\e[0m  Update the policy page'
 # a typed bead id (wb-next prints full ids) is that one bead, not its words: "fab-2" is
 # fab, 2: words every bead's id or title shares
-for q in fab-2 FAB-2 2 ' fab-2 '; do
+for q in fab-2 FAB-2 ' fab-2 '; do
   out="$("$REPO/bin/wb-ui" filter-work "$T/srch" 1 "$q")"
   assert_eq "filter-work: the id '$q' is just that bead" "$(rows "$out")" "hdr: new:- msg: open:fab-2 "
 done
 assert_contains "filter-work: an id, a plain count" "$out" $'\t1 match\t'
+# a bare short id ("2") is a word too: that bead first, then any with a lone 2 (none here)
+assert_eq "filter-work: the short id '2' leads with its bead" \
+  "$("$REPO/bin/wb-ui" filter-work "$T/srch" 1 '2' | cut -f1,2 | tr '\t\n' ': ')" "hdr: new:- msg: open:fab-2 "
 assert_contains "filter-work: an id's row shows it highlighted" "$(row "$out" fab-2)" $'○ \e[2m\e[1;33m2\e[0m\e[2m\e[0m  Fabric order'
 assert_eq "filter-work: an id that's no live bead is searched as words" \
   "$("$REPO/bin/wb-ui" filter-work "$T/srch" 1 'fab-9' | cut -f1,2 | grep -c '^open')" "3"
+# a short id that is also a word ("fix") is that bead first, then the beads the word is in
+# (and an epic's children, by their ids): typing it must not hide them. One with a '.' or the prefix can only be an id: just that bead.
+mkstore "$T/wrd"; mkdir -p "$T/wrdui"
+cat > "$T/wrd/.beads/fake.json" <<'EOF'
+[
+  {"id":"x-fix","title":"Tidy the shelf","status":"open","priority":2},
+  {"id":"x-fix.1","title":"Shelf brackets","status":"open","priority":2,"parent":"x-fix"},
+  {"id":"x-a1","title":"Fix the router","status":"open","priority":2},
+  {"id":"x-a2","title":"Order paint","status":"open","priority":2,"description":"A quick fix."}
+]
+EOF
+printf 'Wrd\t-\t%s\ttrue\t1\tx\tx\t-\t-\t0\n' "$T/wrd" > "$T/wrdui/spaces.tsv"
+"$REPO/bin/wb-ui" render-work "$T/wrdui" 1 >/dev/null
+out="$("$REPO/bin/wb-ui" filter-work "$T/wrdui" 1 'fix')"
+assert_eq "filter-work: a word-like short id first, then the word's matches" "$(rows "$out")" \
+  "hdr: new:- msg: open:x-fix sep: open:x-a1 open:x-fix.1 open:x-a2 "
+assert_contains "filter-work: the count says both" "$out" $'\t1 id match · 3 more\t'
+assert_contains "filter-work: the rest under a divider" "$out" "── more matching fix ──"
+assert_contains "filter-work: the id bead's id highlighted" "$(row "$out" x-fix)" $'\e[2m\e[1;33mfix\e[0m\e[2m\e[0m'
+assert_contains "filter-work: the word bead's word highlighted" "$(row "$out" x-a1)" $'\e[1;33mFix\e[0m the router'
+for q in x-fix X-FIX; do
+  out="$("$REPO/bin/wb-ui" filter-work "$T/wrdui" 1 "$q")"
+  assert_eq "filter-work: '$q', with its prefix, is just that bead" "$(rows "$out")" "hdr: new:- msg: open:x-fix "
+done
+out="$("$REPO/bin/wb-ui" filter-work "$T/wrdui" 1 'fix.1')"
+assert_eq "filter-work: an id with a '.' is just that bead" "$(rows "$out")" "hdr: new:- msg: open:x-fix.1 "
 # while searching every row shows its short id, padded so the titles line up; dim, unmatched
 out="$("$REPO/bin/wb-ui" filter-work "$T/srch" 1 'fabric')"
 assert_contains "filter-work: a word search shows each row's short id" "$(row "$out" fab-1)" $'○ \e[2m1\e[0m  \e[1;33mFabric\e[0m swatches'
