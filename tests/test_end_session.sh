@@ -317,6 +317,37 @@ w=$(wt "$i" feat/m5); commit "$w" d; beadfor "$w" closed
 there "if-merged: never pushed kept" "$w"
 rm -rf "$i/.beads"
 
+# 21 a live Claude session in the worktree keeps it (wb-0im): removing the folder under a running
+# session leaves its tab, and every tab Terminal opens from it, in a deleted folder
+conf "$h"
+CFG21="$T/cfg21"; mkdir -p "$CFG21/sessions"
+w=$(wt "$h" feat/live); mkdir -p "$w/sub"
+printf '99101 1 ttys001 login\n99102 99101 ttys001 -zsh\n99103 99102 ttys001 claude\n' > "$T/ps21.out"
+printf '{"pid": 99103, "sessionId": "sid-live", "cwd": "%s/sub", "startedAt": 1}' "$w" > "$CFG21/sessions/99103.json"
+out="$(FAKE_PS_OUT="$T/ps21.out" CLAUDE_CONFIG_DIR="$CFG21" "$ES" "$w" 2>&1)"; rc=$?
+assert_eq "live session: refused" "$rc" "1"
+there "live session: worktree kept" "$w"
+assert_contains "live session: says why" "$out" "a Claude session is open in it"
+assert_contains "live session: says the launcher removes it at /exit" "$out" "/exit"
+out="$(FAKE_PS_OUT="$T/ps21.out" CLAUDE_CONFIG_DIR="$CFG21" "$ES" --if-merged "$w" 2>&1)"; rc=$?
+assert_eq "live session: --if-merged refused too" "$rc" "1"
+there "live session: --if-merged kept" "$w"
+# a claude with no pid file anywhere: its folder can't be told, so fail closed
+printf '99201 1 ttys002 login\n99202 99201 ttys002 -zsh\n99203 99202 ttys002 claude\n' > "$T/ps21b.out"
+out="$(FAKE_PS_OUT="$T/ps21b.out" CLAUDE_CONFIG_DIR="$CFG21" "$ES" "$w" 2>&1)"; rc=$?
+assert_eq "unknown session: refused" "$rc" "1"; there "unknown session: kept" "$w"
+assert_contains "unknown session: says how to override" "$out" "--force"
+out="$(FAKE_PS_RC=1 "$ES" "$w" 2>&1)"; rc=$?
+assert_eq "ps fails: refused" "$rc" "1"; there "ps fails: kept" "$w"
+# a session elsewhere doesn't hold this one up; --force overrides
+printf '{"pid": 99103, "sessionId": "sid-live", "cwd": "%s", "startedAt": 1}' "$T" > "$CFG21/sessions/99103.json"
+FAKE_PS_OUT="$T/ps21.out" CLAUDE_CONFIG_DIR="$CFG21" "$ES" "$w" >/dev/null 2>&1
+gone "session elsewhere: removed" "$w"
+w=$(wt "$h" feat/live2)
+printf '{"pid": 99103, "sessionId": "sid-live", "cwd": "%s", "startedAt": 1}' "$w" > "$CFG21/sessions/99103.json"
+FAKE_PS_OUT="$T/ps21.out" CLAUDE_CONFIG_DIR="$CFG21" "$ES" --force "$w" >/dev/null 2>&1
+gone "live session: --force removes it" "$w"
+
 # 16 refusals
 conf "$h"
 out="$("$ES" "$h" 2>&1)"; rc=$?

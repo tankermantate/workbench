@@ -4,6 +4,12 @@ What changed for you in each workbench release. Update with `wb-update`.
 
 ## Unreleased
 
+- New tabs no longer start in a deleted folder with a screenful of `getcwd`/`chdir` errors.
+  `end-session` now keeps a worktree while a Claude session is open in it (the launcher removes
+  it when that session exits; `--force` still removes it), so a session can't delete the folder
+  its own tab, and every tab opened from it, is in. And the launcher moves to `~` when it starts
+  in a folder that's gone.
+
 - `wb-open <bead-id>` opens a new Terminal tab already in a session on that bead, and leaves
   the session you're in alone. Say "open acme-a2" to a session and it runs it. `launch <bead-id>`
   starts a session on a bead straight away, with no screens. Both refuse an unknown or closed bead

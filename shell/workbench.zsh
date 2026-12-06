@@ -471,10 +471,20 @@ _wb_main_bead() {
 
 # The start screen. Type `launch` any time, or `launch <bead-id>` to skip the screens. Never
 # exits the shell: q, Esc, Ctrl-C and errors all end at a normal prompt.
+# A tab Terminal opened in a deleted folder (a worktree removed under the tab it came from, wb-0im):
+# zsh's $PWD is then "." or the old path, and every bash helper run from it prints getcwd errors.
+_wb_leave_deleted() {
+  [[ $PWD == /* && -d $PWD ]] && return 0
+  cd ~
+  (( $+functions[update_terminal_cwd] )) && update_terminal_cwd
+  return 0
+}
+
 launch() {
   emulate -L zsh
   setopt local_traps
   local tmp
+  _wb_leave_deleted
   tmp=$(mktemp -d "${TMPDIR:-/tmp}/workbench.XXXXXX") || return 0
   {
     if [[ -n ${1-} ]]; then _wb_main_bead $tmp $1; else _wb_main $tmp; fi
@@ -523,7 +533,7 @@ _wb_autolaunch_blockers() {
 _wb_first_prompt() {
   emulate -L zsh
   add-zsh-hook -d precmd _wb_first_prompt
-  _wb_autolaunch_blockers && { _wb_restore_claimed || _wb_open_claimed || { _wb_restore_offer; launch } }
+  _wb_autolaunch_blockers && _wb_leave_deleted && { _wb_restore_claimed || _wb_open_claimed || { _wb_restore_offer; launch } }
 }
 
 # After a restart, offers to bring back the sessions that were open before it.
