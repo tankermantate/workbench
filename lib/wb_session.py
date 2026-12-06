@@ -19,6 +19,7 @@ import time
 
 BD = os.environ.get("WB_BD", "bd")
 READ_TIMEOUT = float(os.environ.get("WB_BD_TIMEOUT", "10"))  # a big store's bd show takes ~2s idle, more while claude starts
+LIST_TIMEOUT = max(READ_TIMEOUT, 20)  # a whole store, closed beads too: a big one takes a few seconds
 WRITE_TIMEOUT = float(os.environ.get("WB_BD_WRITE_TIMEOUT", "30"))
 SAFE_ID = re.compile(r"[A-Za-z0-9-]{1,64}")
 WORKTREE_RE = re.compile(r"worktree at ((?:/|~/)[^)\n]+)\)")  # the claim note's path; may contain spaces
@@ -149,16 +150,6 @@ def list_json(out):
     return data if isinstance(data, list) else None
 
 
-def children(root, parent_id):
-    """Every bead whose direct parent is PARENT_ID, closed ones too, or None when bd can't say."""
-    rc, out = run_bd(root, ["list", "--parent", parent_id, "--all", "-n", "0", "--json"], READ_TIMEOUT)
-    data = list_json(out) if rc == 0 else None
-    if data is None:
-        return None
-    # direct children only: one level, as on the work screen
-    return [b for b in data if isinstance(b, dict) and b.get("parent") == parent_id]
-
-
 def all_beads(root, timeout):
     """{id: bead} for a whole store, or None when bd can't say in time. A read for a view: unlike
     `bd show`, `bd list` leaves .beads/last-touched alone, the target of a bare bd close."""
@@ -197,6 +188,43 @@ def ordered(beads):
     rank = {"NOW": 0, "NEXT": 1}
     prio = lambda b: b["priority"] if isinstance(b.get("priority"), int) else 9
     return sorted(beads, key=lambda b: (rank.get(section(b), 2), prio(b), str(b.get("id", ""))))
+
+
+def deferred(b):
+    """Put off: status deferred, or a defer date still ahead (bd ready leaves both out)."""
+    if b.get("status") == "deferred":
+        return True
+    when = b.get("defer_until")
+    if not when:
+        return False
+    try:
+        t = datetime.datetime.fromisoformat(str(when).replace("Z", "+00:00"))
+    except ValueError:
+        return False
+    if t.tzinfo is None:
+        t = t.replace(tzinfo=datetime.timezone.utc)
+    return t > datetime.datetime.now(datetime.timezone.utc)
+
+
+def waits_on(b, beads):
+    """b's blockers still open, across the whole store ({id: bead}, as all_beads gives it).
+    One the store doesn't list is gone: not blocking."""
+    return [d.get("depends_on_id") for d in b.get("dependencies") or []
+            if isinstance(d, dict) and d.get("type") == "blocks"
+            and d.get("depends_on_id") in beads and beads[d["depends_on_id"]].get("status") != "closed"]
+
+
+def candidate(b):
+    """Work someone could pick up, blocked or not."""
+    return (b.get("status") in ("open", "blocked") and b.get("issue_type") != "epic"
+            and "icebox" not in (b.get("labels") or []) and not deferred(b))
+
+
+def ready(b, beads):
+    """The one meaning of ready, for wb-next and the session hook's close-out alike, so their
+    lists agree: open, not an epic, not in the icebox, not deferred, no blocker still open
+    anywhere in the store."""
+    return candidate(b) and b.get("status") == "open" and not waits_on(b, beads)
 
 
 def actor(root):

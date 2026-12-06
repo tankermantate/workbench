@@ -58,12 +58,15 @@ What the user said:
 
      `N of M` counts every child, shelved ones too, so the total doesn't shrink as work is put
      aside. "Next here" is the epic's open beads in the work screen's order (NOW, NEXT, the rest;
-     priority within), at most five, leaving out epics, icebox beads and blocked ones (a blocker
-     outside the epic counts as still blocking). Beads in progress are listed under "in another
+     priority within), at most five, that are ready in `wb-next`'s sense (one shared definition:
+     open, not an epic, not in the icebox, not deferred, no blocker still open anywhere in the
+     store), read with the same one `bd list --all`. Beads in progress are listed under "in another
      session", never offered. Nothing from outside the epic is shown. Claude gets the same list,
      reads the closed bead's notes and the epic's description, and says so if they name a different
-     next step. If you pick one, Claude claims it and moves the session onto it with `wb-focus`;
-     otherwise it finishes the close-out as above. A worktree session can't carry on (its worktree
+     next step. Claude says plainly which way a pick goes: "open <id>" starts it in a new tab
+     (`wb-open`), while naming one to carry on with here keeps it in this session, where Claude
+     claims it and moves the session onto it with `wb-focus`; otherwise it finishes the close-out
+     as above. A worktree session can't carry on (its worktree
      goes at close-out, and the next bead needs its own), so there the list is for information:
      Claude finishes the close-out and names the bead to start from the launcher in a fresh session. When every bead in the epic is closed, it says
      the epic looks finished and offers to close it. A bead with no epic gets none of this: that work
