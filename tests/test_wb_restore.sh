@@ -43,7 +43,7 @@ field() { python3 -c 'import json,sys; s=json.load(open(sys.argv[1])); e=[x for 
 
 # ---- save
 # ttys001: a bound worktree session on the space's account, skipping permissions
-live 103 ttys001 "claude --settings /x.json --dangerously-skip-permissions SECRET OPENING PROMPT"
+live 103 ttys001 "claude --settings /x.json --permission-mode auto SECRET OPENING PROMPT"
 pidfile "$ALT" 103 sid-a "$T/wts/acme-x1y"
 record sid-a ac-1 "$T/acme"
 # ttys002: an unbound session on the default account, asking for permissions
@@ -66,8 +66,8 @@ S="$WB_RESTORE_DIR/snapshots/$(ls "$WB_RESTORE_DIR/snapshots")"
 assert_eq "account is the pid file's folder" "$(field "$S" sid-a config)" "$ALT"
 assert_eq "default account recorded too" "$(field "$S" sid-b config)" "$CFG"
 assert_eq "folder kept exactly" "$(field "$S" sid-a cwd)" "$T/wts/acme-x1y"
-assert_eq "skip-permissions read from argv" "$(field "$S" sid-a skip_permissions)" "True"
-assert_eq "no skip-permissions when absent" "$(field "$S" sid-b skip_permissions)" "False"
+assert_eq "auto mode read from argv" "$(field "$S" sid-a auto_mode)" "True"
+assert_eq "no auto mode when absent" "$(field "$S" sid-b auto_mode)" "False"
 assert_eq "bead from the session record" "$(field "$S" sid-a bead)" "ac-1"
 assert_eq "space root from the session record" "$(field "$S" sid-a space_root)" "$T/acme"
 assert_eq "worktree is the cwd's linked worktree" "$(field "$S" sid-a worktree)" "$T/wts/acme-x1y"
@@ -212,19 +212,25 @@ a=$("$R" claim | cut -f2); b=$("$R" claim | cut -f2)
 out=$(WORKBENCH_DRY_RUN=1 "$R" exec "$a")
 assert_contains "the space's account" "$out" "CLAUDE_CONFIG_DIR=$ALT"
 assert_contains "resumes by id" "$out" "--resume sid-a"
-assert_contains "skip-permissions kept" "$out" "--dangerously-skip-permissions"
+assert_contains "auto mode kept" "$out" "--permission-mode auto"
+assert_not_contains "never skips every prompt" "$out" "dangerously"
 assert_contains "the bead for the hooks" "$out" "WB_BEAD=ac-1"
 assert_contains "the space root" "$out" "WB_SPACE_ROOT=$T/acme"
 assert_contains "the worktree" "$out" "WB_WORKTREE=$T/wts/acme-x1y"
 assert_contains "the workbench hooks" "$out" "--settings $WB_STATE_DIR/claude-settings.json"
 out=$(WORKBENCH_DRY_RUN=1 "$R" exec "$b")
 assert_contains "the default account unsets CLAUDE_CONFIG_DIR" "$out" "-u CLAUDE_CONFIG_DIR"
-assert_not_contains "no skip-permissions when it wasn't there" "$out" "dangerously"
+assert_not_contains "no auto mode when it wasn't there" "$out" "permission-mode"
 assert_not_contains "no bead when unbound" "$out" "WB_BEAD"
 printf '{"session":"sid-c","cwd":"%s","config":"%s","skip_permissions":false}' "$T/plain" "$CFG" > "$T/live.json"
 out=$("$R" exec "$T/live.json" 2>&1); rc=$?
 assert_eq "exec of a session that is live refuses" "$rc" "1"
 assert_contains "and says so" "$out" "already open"
+# a snapshot from before auto mode recorded skip_permissions: it comes back in auto mode, not skipping every prompt
+printf '{"session":"sid-old","cwd":"%s","config":"%s","skip_permissions":true}' "$T/plain" "$CFG" > "$T/old.json"
+out=$(WORKBENCH_DRY_RUN=1 "$R" exec "$T/old.json" 2>&1)
+assert_contains "an old snapshot's skip-permissions resumes in auto mode" "$out" "--permission-mode auto"
+assert_not_contains "and never skips every prompt" "$out" "dangerously"
 "$R" exec "$T/nope.json" >/dev/null 2>&1; rc=$?
 assert_eq "exec of a missing ticket fails" "$rc" "1"
 

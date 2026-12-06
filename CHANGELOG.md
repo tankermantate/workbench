@@ -4,6 +4,12 @@ What changed for you in each workbench release. Update with `wb-update`.
 
 ## Unreleased
 
+- Sessions start in Claude Code's auto mode instead of skipping every permission prompt. It's
+  nearly as fast: routine reads, edits and test runs go ahead, but risky actions (production
+  deploys, force pushes, mass deletes, sending messages) are stopped. A `safe = true` space now
+  asks before every action, even if your account's default is auto. Sessions brought back after a
+  restart resume in auto mode too, including ones saved before this change.
+
 - `wb-open`'s bead goes only to the tab it opened. A tab you open meanwhile, or one resuming a
   session after a restart, no longer takes the bead or lets it expire. When the new tab doesn't
   start the session, `wb-open` says so, and tells you to run `launch <id>` there, instead of

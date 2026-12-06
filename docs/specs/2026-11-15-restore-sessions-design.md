@@ -14,14 +14,14 @@ Measured on 2026-11-15, with 18 sessions open over two Claude accounts.
 | `<claude config>/sessions/<pid>.json` holds `sessionId`, `cwd` and `kind`, and the folder it sits in is the session's account | The snapshot is built from these, as `wb-tabs` joins them. The account is the folder the pid file was found in, not a guess. |
 | `claude --resume <id>` keeps the session id (`--fork-session` is the opt-in for a new one), and finds the transcript by the folder it runs in | Resume in the saved `cwd`. A folder that is gone (end-session removed its worktree) can't be resumed, so it's shown as skipped. The workbench session record, keyed by session id, still binds after a resume. |
 | A window Terminal opens for `do script` is a fresh interactive shell, and the launcher starts at its first prompt and reads the tty | Typing a command into a new window races the launcher's fzf screen. Instead the launcher itself claims one queued session at its first prompt and resumes it. |
-| A process's argv holds the launcher's opening prompt | Only whether `--dangerously-skip-permissions` is there is kept. Replaying argv would send the opening prompt again. |
+| A process's argv holds the launcher's opening prompt | Only whether it runs unprompted (`--permission-mode auto`, or the older `--dangerously-skip-permissions`) is kept. Replaying argv would send the opening prompt again. |
 
 ## Saving
 
 `wb-restore save` writes `$WB_RESTORE_DIR/snapshots/<UTC time>.json` (default
 `~/.local/state/workbench/restore`). It holds one entry per live interactive session:
 
-    {"session": id, "cwd", "config": the pid file's folder, "skip_permissions": bool,
+    {"session": id, "cwd", "config": the pid file's folder, "auto_mode": bool,
      "name": Claude's session name, "space_root", "bead", "worktree", "repo", "branch"}
 
 `space_root` and `bead` come from the workbench session record; `worktree` is the `cwd`'s git
@@ -85,7 +85,7 @@ tabs starting together can't take the same one) and prints its folder and path. 
 there and runs `wb-restore exec <entry>`, which replaces itself with:
 
     env CLAUDE_CONFIG_DIR=<config> (or unset, for ~/.claude) [WB_SPACE_ROOT WB_BEAD WB_WORKTREE] \
-      claude --settings <wb-session-hook settings-file> [--dangerously-skip-permissions] --resume <id>
+      claude --settings <wb-session-hook settings-file> [--permission-mode auto] --resume <id>   # an older snapshot's skip_permissions counts as auto_mode
 
 When Claude exits, the tab is a shell in the session's folder, as after a launch. With nothing
 queued, the launcher starts as usual. An entry older than 5 minutes is deleted unclaimed, so a
