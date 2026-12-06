@@ -43,9 +43,10 @@ you are working before deciding what to do in it.
 - A space with a working bead store shows counts. A project with no store, or one bd cannot read,
   is still listed, because "something new" works anywhere.
 - A space whose bd read fails or times out shows `(bd unavailable)` and stays selectable.
-- `✦ more…`, after the spaces, opens a submenu of workbench-wide commands (`+ new space`,
-  `✦ open tabs`, tidy, health check, update); esc or `← back` comes back here. It starts nothing
-  unless `+ new space` does, so it doesn't change the space-first order. `✦ open tabs` shows
+- `✦ more…`, after the spaces, opens a submenu of workbench-wide commands (`New space`,
+  `All open tabs`, clean up, check my setup, update, sync the roadmap page); esc or `← back` comes
+  back here. It starts nothing unless `New space` or the sync does, so it doesn't change the
+  space-first order. `All open tabs` shows
   `wb-tabs` and comes back to the submenu. Specs: `2026-11-05-tabs-view-design.md`,
   `2026-11-21-new-space-design.md` (which moved `✦ open tabs` there).
 
@@ -78,7 +79,7 @@ you are working before deciding what to do in it.
   sections read *to decide*, *start here*, *this week* (`wave:1`), *up next* (`wave:2`),
   *everything else* and *someday* (`icebox`), each with its count. A row is its mark, its title
   (cut to 50 with `…` where epics need a column after it), its epic, dim, then its tags, dim: no
-  short id (the preview leads with it, and search still finds it) and no `P<n>`; priority is the
+  short id (the preview leads with it, and a search shows it) and no `P<n>`; priority is the
   order, except P0, which says `urgent`. **Each bead shows once:** the flagged and the picks are
   left out of the sections after them. The open count and the 30-day flow are the list's first
   line, which fzf holds as its header (`--header-lines=1`, re-read on every reload); the keys and
@@ -94,7 +95,11 @@ you are working before deciding what to do in it.
   the start of a word ("fab": "fabric"). A count line comes first, then the beads matching every
   word, then (below a divider) those matching some. Within each, beads with more of the words in
   the title come first, then the order above. Matched words are highlighted in the list and the
-  preview. wb-ui does the matching (`lib/wb_search.py`, shared with the preview), because fzf can
+  preview. While searching (since 2026-12-06, wb-bui) every row leads with its short id, dim and
+  in a column, so a match on the id shows why. A query that is a bead's id, full (`wb-alz.6`, as
+  `wb-next` prints it) or short (`alz.6`), shows just that bead, its id highlighted: as words it
+  would be the space's prefix and a digit, which half the backlog matches. Words never match the
+  full id, for the same reason. wb-ui does the matching (`lib/wb_search.py`, shared with the preview), because fzf can
   only search what it shows. The space screen uses fzf's exact, case-insensitive match.
 - **The preview pane** shows the highlighted bead's description, its parent epic and its labels,
   then (added 2026-11-17) `blocked by:` with each open blocker (id, title, status) and `blocks:`
@@ -147,11 +152,14 @@ you are working before deciding what to do in it.
 
 | Choice | Worktree space (Acme) | Plain space (personal project) |
 |---|---|---|
-| Existing bead | `new-session <id> --no-launch`, then `cd` into the worktree it printed, then `claude --dangerously-skip-permissions "<work-on-bead prompt>"` | `cd <project> && claude --dangerously-skip-permissions "<work-on-bead prompt>"` |
-| ✦ something new | `new-session <space> --no-launch` (exploratory worktree, timestamp slug), then the same `cd` + `claude` | `cd <project> && claude --dangerously-skip-permissions "<shape-it prompt>"` |
+| Existing bead | `new-session <id> --no-launch`, then `cd` into the worktree it printed, then `claude --permission-mode auto "<work-on-bead prompt>"` | `cd <project> && claude --permission-mode auto "<work-on-bead prompt>"` |
+| ✦ something new | `new-session <space> --no-launch` (exploratory worktree, timestamp slug), then the same `cd` + `claude` | `cd <project> && claude --permission-mode auto "<shape-it prompt>"` |
 
-- **Prompts are off for every launch, Acme and personal alike.** That matches `new-session`'s
-  default. A space can set `safe = true` to keep prompts on.
+- **Every launch is in auto mode, Acme and personal alike.** Routine actions run unprompted and
+  Claude Code's classifier still stops risky ones (deploys, force pushes, sends). That matches
+  `new-session`'s default. A space can set `safe = true` to be asked before every action
+  (`--permission-mode manual`). Launches skipped every prompt (`--dangerously-skip-permissions`)
+  until wb-ky8.
 - **The launcher, not `new-session`, starts Claude.** `new-session` ends in `exec claude`, which
   leaves the parent shell wherever it started. Running `--no-launch` and then launching Claude
   itself is what puts the shell in the worktree when Claude exits. This needs one small addition
@@ -288,12 +296,17 @@ when you say "open <bead-id>" (its bead's context names the command), or you typ
 `! wb-open <bead-id>`. The session you ask from is untouched. It checks the bead first, with the
 same `wb-backlog locate` as `launch <bead-id>`, so an unknown, ambiguous or closed bead refuses in
 the asking session before any tab opens. Then it writes the bead to
-`~/.local/state/workbench/open/queue/` (`WB_OPEN_DIR`) and asks for a tab. The new tab's first
-prompt claims the bead (`wb-open claim`, an atomic rename, so two tabs never share one) and runs
-`launch <bead-id>`, after a `wb-restore` ticket and before the launcher. A bead no tab claims within
-60 seconds of the tab being asked for (after any permission dialog) is dropped, so a later tab never
-starts on it by surprise. With `WORKBENCH_NO_LAUNCH` set, no new tab would run the launcher, so
-`wb-open` refuses.
+`~/.local/state/workbench/open/queue/` (`WB_OPEN_DIR`), pending, and asks for a tab. Terminal answers
+with the new tab's tty, and the bead is addressed to that tab alone: its first prompt claims it
+(`wb-open claim $TTY`, an atomic rename) and runs `launch <bead-id>`, before any `wb-restore` ticket
+and the launcher. A tab on another tty never takes it, so a tab you open while a permission dialog is
+up can't take the bead or expire it, and after a restart wb-open's tab starts its bead rather than
+resuming a restored session. While a bead is still pending a new tab waits up to 3 seconds for it, in
+case it is the one Terminal is about to name. `wb-open` waits up to 10 seconds (`WB_OPEN_WAIT`) for
+its tab to take the bead; if it doesn't, `wb-open` takes it back, says to run `launch <bead-id>` in
+that tab and exits 1, instead of reporting a session that never started. A ticket no tab took within
+60 seconds is dropped, because macOS reuses tty names and a later tab must not start on it by
+surprise. With `WORKBENCH_NO_LAUNCH` set, no new tab would run the launcher, so `wb-open` refuses.
 
 Terminal's scripting makes only windows (`do script`), so the tab is System Events pressing Cmd-T
 once Terminal is frontmost. That needs Accessibility for Terminal, once, and Automation for

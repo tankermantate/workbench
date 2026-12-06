@@ -125,9 +125,10 @@ changes or isn't on a branch. `wb-update --version` prints the installed version
   other ready beads, each by full id. A session runs it when its bead closes and shows you the
   list; say "open <id>" to start one in a new tab.
 - **`✦ more…`** (the last row of the first screen) holds the commands about workbench as a whole:
-  `+ new space`, `✦ open tabs`, `✦ tidy worktrees` (`wb-tidy`), `✦ health check` (`wb-doctor`)
-  and `✦ update` (`wb-update`). esc or `← back` returns to your spaces.
-- **`+ new space`** starts a project in a new folder, sized to what it is. *An idea or notes* gets
+  `New space`, `All open tabs`, `Clean up finished work` (`wb-tidy`), `Check my setup`
+  (`wb-doctor`), `Update workbench` (`wb-update`) and `Sync the roadmap page` (`wb-roadmap sync`),
+  each described by what it does for you. esc or `← back` returns to your spaces.
+- **`New space`** starts a project in a new folder, sized to what it is. *An idea or notes* gets
   git and a backlog in one of your glob spaces (or its own space when you have none), with no
   branches. *A tool for me* gets its own space under `~/dev`, a branch per task, and a CLAUDE.md
   that tells Claude how work is done there: commit when a bead closes, then fast-forward `main` on
@@ -254,7 +255,7 @@ A session the launcher (or `new-session`) starts knows which bead it's on:
   step), working, and nothing pending. Plain shells and sessions with no bead are labelled, not
   dropped. It only reads, in about a second; a bead store that doesn't answer within 2s
   (`WB_TABS_BD_TIMEOUT`) says so on its rows. The launcher has it too, as
-  `✦ open tabs` under `✦ more…`, where it's a list: Enter or a double-click goes to that tab (Apple Terminal), and esc brings you back. The first screen also shows a yellow
+  `All open tabs` under `✦ more…`, where it's a list: Enter or a double-click goes to that tab (Apple Terminal), and esc brings you back. The first screen also shows a yellow
   `N waiting on you` on each space, and the total on `✦ more…`.
 - **A bell on the tab that needs you:** add `"preferredNotifChannel": "terminal_bell"` to
   `settings.json` in each Claude config dir. Claude Code then rings the terminal bell when a session
@@ -337,7 +338,7 @@ and it sees that account's spaces instead. Claude can file, refine and link bead
 close, claim or defer them, can't change grooming's labels (`wave:1`, `wave:2`, `icebox`,
 `attention`), and can't lower a protected bead's priority.
 
-Claude can also start a new project there, as `+ new space` does in the launcher: tell it the
+Claude can also start a new project there, as `New space` does in the launcher: tell it the
 name and whether it's an idea or a tool. It goes in `~/dev` (or your area, for an idea) on the
 account Desktop is signed in as, never at a path the chat picks; when workbench can't tell which
 `claude_config` that account is, it refuses and points you to the terminal.
@@ -360,7 +361,7 @@ wb-roadmap sync [SPACE]   # a Claude session: publish the page the first time, a
 wb-roadmap url            # the page's link for this account
 ```
 
-The launcher has it under `✦ more…` as `✦ sync roadmap page`. The page shows the spaces of the
+The launcher has it under `✦ more…` as `Sync the roadmap page`. The page shows the spaces of the
 account the session runs as (`SPACE` picks a space's `claude_config`). Changes from the page keep
 the same rules as Claude Desktop. A bead that changed on the Mac since the page last synced keeps
 the Mac's version, and the page says the change wasn't applied. The page holds a copy of the tasks
@@ -379,7 +380,7 @@ never in this repo. `spaces.example.toml` documents every key. In short:
 | `worktrees`, `space_key` | Sessions get their own worktree; `new-session <key>` names the space. |
 | `claude_config` | A non-default Claude profile (`CLAUDE_CONFIG_DIR`) for this space. |
 | `protocol` | A file every session in this space reads first. |
-| `safe` | Keep Claude's permission prompts on. |
+| `safe` | Ask before every action. Otherwise sessions start in Claude Code's auto mode: routine actions run unprompted, risky ones are still stopped. |
 | `color` | `red`, `orange`, `yellow`, `green`, `blue`, `purple` or `brown`: the space's colour in tab titles and the status line (see `wb-statusline-space`). |
 | `folder_colors` | A glob space only: colours for some of its folders, like `{ alpha = "red" }`; the rest keep its `color`. |
 | `[launcher]` `update_check` | `false`: never look for a new version (see [What runs on its own](#what-runs-on-its-own)). |

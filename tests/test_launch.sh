@@ -121,8 +121,22 @@ assert_eq "filter-work: a longer word matches from a word's start" "$(rows "$out
 out="$("$REPO/bin/wb-ui" filter-work "$T/srch" 1 'mill')"
 assert_eq "filter-work: descriptions are searched; title matches come first" "$(rows "$out")" "hdr: new:- msg: open:fab-6 open:fab-2 "
 out="$("$REPO/bin/wb-ui" filter-work "$T/srch" 1 '7')"
-assert_eq "filter-work: a bead's short id is still searched, though the row doesn't show it" "$(rows "$out")" "hdr: new:- msg: open:fab-7 "
-assert_eq "filter-work: a match on the id alone shows a plain row" "$(row "$out" fab-7)" "○ Update the policy page"
+assert_eq "filter-work: a bead's short id is still searched" "$(rows "$out")" "hdr: new:- msg: open:fab-7 "
+assert_eq "filter-work: a match on the id shows the id, highlighted" "$(row "$out" fab-7)" $'○ \e[2m\e[1;33m7\e[0m\e[2m\e[0m  Update the policy page'
+# a typed bead id (wb-next prints full ids) is that one bead, not its words: "fab-2" is
+# fab, 2: words every bead's id or title shares
+for q in fab-2 FAB-2 2 ' fab-2 '; do
+  out="$("$REPO/bin/wb-ui" filter-work "$T/srch" 1 "$q")"
+  assert_eq "filter-work: the id '$q' is just that bead" "$(rows "$out")" "hdr: new:- msg: open:fab-2 "
+done
+assert_contains "filter-work: an id, a plain count" "$out" $'\t1 match\t'
+assert_contains "filter-work: an id's row shows it highlighted" "$(row "$out" fab-2)" $'○ \e[2m\e[1;33m2\e[0m\e[2m\e[0m  Fabric order'
+assert_eq "filter-work: an id that's no live bead is searched as words" \
+  "$("$REPO/bin/wb-ui" filter-work "$T/srch" 1 'fab-9' | cut -f1,2 | grep -c '^open')" "3"
+# while searching every row shows its short id, padded so the titles line up; dim, unmatched
+out="$("$REPO/bin/wb-ui" filter-work "$T/srch" 1 'fabric')"
+assert_contains "filter-work: a word search shows each row's short id" "$(row "$out" fab-1)" $'○ \e[2m1\e[0m  \e[1;33mFabric\e[0m swatches'
+assert_not_contains "render-work: no search, no ids" "$(row "$full" fab-1)" $'\e[2m1\e[0m'
 assert_contains "filter-work: nothing found says so" "$("$REPO/bin/wb-ui" filter-work "$T/srch" 1 'zebra')" "no tasks match"
 out="$("$REPO/bin/wb-ui" filter-work "$T/srch" 1 'fabric')"
 assert_contains "filter-work: matched words are highlighted" "$out" $'\e[1;33mFabric\e[0m order'
@@ -333,13 +347,18 @@ assert_contains "more row: in the numbered menu, after the three spaces" "$out" 
 assert_not_contains "more row: open tabs is not on screen 1" "$out" "open tabs"
 out="$(printf '4\nq\nq\n' | WB_NO_FZF=1 L)"
 assert_eq "more: its commands, in order" "$(printf '%s\n' "$out" | grep -E '^ +[0-9]+\) ' | sed -n '5,11p' | sed 's/^ *[0-9]*) //; s/  .*//')" \
-  "+ new space
-✦ open tabs
-✦ tidy worktrees
-✦ health check
-✦ update
-✦ sync roadmap page
+  "New space
+All open tabs
+Clean up finished work
+Check my setup
+Update workbench
+Sync the roadmap page
 ← back"
+# plain words (wb-4j1.3): each row says what it does for you, not which wb- command it runs
+more_screen="$(WORKBENCH_HOME="$REPO" "$REPO/bin/wb-ui" render-more "$T/start")"
+assert_not_contains "more: no row names a wb- command" "$more_screen" "wb-"
+assert_contains "more: check my setup says what it finds" "$(grep 'Check my setup' <<<"$more_screen")" "Finds missing tools and broken settings"
+assert_contains "more: update says what it does" "$(grep 'Update workbench' <<<"$more_screen")" "latest"
 out="$(printf '4\nx\nq\nq\n' | WB_NO_FZF=1 L)"
 assert_contains "more: q means back there, and the hint says so" "$out" "r, or q = back"
 assert_contains "screen 1: q still means a shell" "$(printf 'x\nq\n' | WB_NO_FZF=1 L)" "r, or q = shell"
@@ -390,7 +409,7 @@ EOF
 chmod +x "$T/ns-bd"; cp "$WORKBENCH_CONFIG" "$T/ns-spaces.toml"
 L5() { (cd "$T/start" && WORKBENCH_HOME="$T/ui5" WORKBENCH_CONFIG="$T/ns-spaces.toml" WB_BD="$T/ns-bd" \
   WB_NEW_SPACE_PARENT="$T/ns-dev" GIT_AUTHOR_NAME=t GIT_AUTHOR_EMAIL=t@example.com GIT_COMMITTER_NAME=t \
-  GIT_COMMITTER_EMAIL=t@example.com WB_NO_FZF=1 WB_TEST_PICK_SPACE='✦ more…' WB_TEST_PICK_MORE='new space' \
+  GIT_COMMITTER_EMAIL=t@example.com WB_NO_FZF=1 WB_TEST_PICK_SPACE='✦ more…' WB_TEST_PICK_MORE='New space' \
   zsh -f -c "source '$T/ui5/shell/workbench.zsh'; launch; print \"AFTER rc=\$? PWD=\$PWD\"" 2>&1); }
 : > "$FAKE_NS_LOG"
 out="$(printf '\nGadget\n\n\n' | L5)"
@@ -408,7 +427,7 @@ assert_not_contains "new space declined: no session" "$out" "DRY-RUN"
 assert_contains "new space declined: back to the submenu, then out on EOF" "$out" "AFTER rc=0 PWD=$T/start"
 [ ! -e "$T/ns-dev/Gadget2" ] && ok "new space declined: nothing made" || bad "new space declined: folder made"
 
-out="$(WB_NO_FZF=1 WB_TEST_PICK_SPACE='✦ more…' WB_TEST_PICK_MORE='health check' L4 </dev/null)"
+out="$(WB_NO_FZF=1 WB_TEST_PICK_SPACE='✦ more…' WB_TEST_PICK_MORE='Check my setup' L4 </dev/null)"
 assert_contains "more: test picks choose the row" "$out" "ran wb-doctor"
 assert_contains "more: ... once each, then EOF leaves a shell" "$out" "AFTER rc=0 PWD=$T/start"
 # with fzf (wb-1nk): the view is a list. A fake fzf, as the real one is driven: screen 1 chooses the

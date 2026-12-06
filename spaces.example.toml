@@ -19,7 +19,7 @@ worktrees     = true
 space_key     = "acme"              # new-session/end-session call this space by it
 claude_config = "~/.claude-acme"    # optional: a non-default Claude profile
 protocol      = "docs/PROTOCOL.md"  # optional: read first in every session
-# safe        = true                # keep Claude's permission prompts on
+# safe        = true                # ask before every action (otherwise: auto mode)
 # color       = "purple"            # red orange yellow green blue purple brown: tab titles, status line
 # The grooming judge gets only a short env allowlist; add what this account needs, with values
 # (not PATH or CLAUDE_CONFIG_DIR):

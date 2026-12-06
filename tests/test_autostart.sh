@@ -37,6 +37,8 @@ assert_not_contains "deleted folder: no chdir errors from helpers" "$out" "chdir
 
 # True positive in a real pty: first prompt runs launch once (stubbed).
 cat > "$T/zdot/.zshrc" <<EOF
+# a test seam, not the launcher's: queue a wb-open ticket addressed to this tab's tty
+[[ -n \$TEST_OPEN_TICKET ]] && print -r -- "{\\"bead\\": \\"\$TEST_OPEN_TICKET\\", \\"tty\\": \\"\$TTY\\"}" > "$T/open/queue/1-\${TTY:t}.json"
 source '$REPO/shell/workbench.zsh'
 launch() { print LAUNCHED-STUB\${1:+-\$1} }
 EOF
@@ -68,12 +70,25 @@ assert_contains "the tab is left in the session's folder" "$out" "PWD-IS-$T/resu
 out="$(pty "$T/plain")"
 assert_contains "with the queue empty, the next tab launches as usual" "$out" "LAUNCHED-STUB"
 
-# A tab wb-open opened: its first prompt runs launch <bead-id> on the queued bead.
-mkdir -p "$T/open/queue"; echo '{"bead": "acme-a2"}' > "$T/open/queue/1-acme-a2.json"
-out="$(pty "$T/plain")"
-assert_contains "a bead wb-open queued is launched in the new tab" "$out" "LAUNCHED-STUB-acme-a2"
-[ -e "$T/open/queue/1-acme-a2.json" ] && bad "the bead was claimed" || ok "the bead was claimed"
+# A tab wb-open opened: its first prompt runs launch <bead-id> on the bead queued for its tty.
+mkdir -p "$T/open/queue"
+out="$(TEST_OPEN_TICKET=acme-a2 pty "$T/plain")"
+assert_contains "a bead wb-open queued for this tab is launched in it" "$out" "LAUNCHED-STUB-acme-a2"
+assert_eq "the bead was claimed" "$(ls "$T/open/queue" | wc -l | tr -d ' ')" "0"
 assert_eq "the next tab launches as usual" "$(pty "$T/plain" | tr -d '\r' | grep -c 'LAUNCHED-STUB$')" "1"
+echo '{"bead": "acme-a2", "tty": "/dev/ttys999"}' > "$T/open/queue/1-ttys999.json"
+out="$(pty "$T/plain")"
+assert_contains "a bead queued for another tab: this one launches as usual" "$out" "LAUNCHED-STUB"
+assert_not_contains "... and doesn't take it" "$out" "LAUNCHED-STUB-acme-a2"
+assert_eq "... which stays queued for its own tab" "$(ls "$T/open/queue" | wc -l | tr -d ' ')" "1"
+rm -f "$T/open/queue/"*
+# after a restart, with sessions queued to resume, wb-open's tab still gets its bead
+printf '{"session":"sid-q","cwd":"%s","config":"%s","skip_permissions":false,"name":"q"}' \
+  "$T/resumed" "$T/zdot/.claude-alt" > "$T/restore/queue/1-000.json"
+out="$(export WORKBENCH_DRY_RUN=1; TEST_OPEN_TICKET=acme-a2 pty "$T/plain")"
+assert_contains "a wb-open tab takes its bead before a queued restore" "$out" "LAUNCHED-STUB-acme-a2"
+assert_not_contains "... and doesn't resume the restored session" "$out" "--resume sid-q"
+assert_eq "... which stays queued for another tab" "$(ls "$T/restore/queue" | wc -l | tr -d ' ')" "1"
 
 # After a restart, the first tab's launcher offers to bring the sessions back, once.
 rm -rf "$T/restore"; mkdir -p "$T/restore/snapshots"
