@@ -4,6 +4,11 @@ What changed for you in each workbench release. Update with `wb-update`.
 
 ## Unreleased
 
+- `wb-open`'s bead goes only to the tab it opened. A tab you open meanwhile, or one resuming a
+  session after a restart, no longer takes the bead or lets it expire. When the new tab doesn't
+  start the session, `wb-open` says so, and tells you to run `launch <id>` there, instead of
+  reporting success.
+
 - The launcher's `✦ more…` screen is in plain words: New space, All open tabs, Clean up finished
   work, Check my setup, Update workbench and Sync the roadmap page, each saying what it does for
   you rather than which `wb-` command it runs. They run the same commands as before.
