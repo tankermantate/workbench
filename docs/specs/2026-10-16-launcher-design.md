@@ -294,6 +294,36 @@ A local `http://127.0.0.1` listener would work, but every click would go through
 first, and any web page could reach it. Spike aside: LaunchServices ignores a handler app kept in a
 temp folder; one in `~/Applications` registers.
 
+### What's next: `wb-next`
+
+`wb-next [<bead-id>]` prints what is ready to pick up after a bead closes, the same way in every
+session. When a session's bead closes, the session hook tells Claude to run it and put the output
+in its reply. First the ready beads in the bead's epic (its direct parent, as in the session's
+close-out), with how many of the epic's beads are done, then the epic's waiting beads (each with
+what it waits on) and those in another session, then the space's other ready beads, at most five,
+with how many more `bd ready` would show:
+
+```
+Next in epic acme-ep: Invoice sync (2 of 8 done)
+  acme-ep.4  NOW P3  Match by supplier ref
+  acme-ep.3  P1  Flag invoices with no PO
+  waiting:   acme-ep.5  P0  Waits on ep.3 (on acme-ep.3)
+  in another session:  acme-ep.6  Someone has it
+Ready elsewhere in this space:
+  acme-o2  P0  Other urgent work
+To start one in a new tab, say "open <id>" (that runs wb-open <id>).
+```
+
+Ready means open, not an epic, not in the icebox, not deferred (by status or a defer date still
+ahead) and no blocker still open anywhere in the store. Waiting beads are shown only in the epic,
+and never offered to open. Order is the work screen's: NOW, NEXT, the rest, priority within. Every
+row has the full id, because `wb-open` takes nothing shorter. Without an id it reads the session's
+bead (`CLAUDE_CODE_SESSION_ID`, as `wb-focus` does), else `WB_BEAD`, else shows only the space. It
+reads the store with one `bd list --all` and never `bd show`: it runs just after a close, and
+`bd show` would move `.beads/last-touched`, the target of the next bare `bd close`.
+
+Rows are ids to ask for, not links, for the reason above (wb-alz.2's spike).
+
 **`q`, Esc or Ctrl-C on either screen leaves you at a normal prompt.** It is never stuck, and it
 never exits the window.
 

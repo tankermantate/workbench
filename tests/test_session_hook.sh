@@ -185,6 +185,7 @@ assert_contains "close: tells Claude to say /exit" "$(printf '%s' "$out" | pctx)
 assert_contains "close: the launcher ends the worktree at /exit" "$(printf '%s' "$out" | pctx)" "the launcher removes the worktree"
 assert_not_contains "close: Claude never runs end-session (it would remove its own folder)" "$(printf '%s' "$out" | pctx)" "end-session"
 assert_contains "close: marks done" "$(binding p1)" '"done": true'
+assert_contains "close: Claude runs wb-next and shows its readout" "$(printf '%s' "$out" | pctx)" "bin/wb-next acme-x1y"
 setstatus acme-x1y in_progress
 assert_eq "close of another bead: silent" "$(ptu p3 'bd close acme-x1y')" ""
 out="$(ptu p1 'bd update acme-q9z --claim')"
@@ -268,6 +269,7 @@ assert_contains "epic close-out: Claude gets the picks by full id" "$c" "acme-e4
 assert_contains "epic close-out: Claude checks the notes for a different next step" "$c" "notes"
 assert_contains "epic close-out: Claude gets the epic's description" "$c" "Match supplier invoices to purchase orders."
 assert_contains "epic close-out: /exit only once they are done for now" "$c" "If they are done for now: Finish the close-out"
+assert_contains "epic close-out: Claude runs wb-next" "$c" "bin/wb-next acme-e1"
 assert_contains "epic close-out: the binding remembers the epic" "$(binding e1)" '"epic": "acme-ep"'
 setstatus acme-e3 in_progress
 out="$(BEADS_ACTOR=Me ptu e1 'bd update acme-e3 --claim')"
@@ -283,6 +285,7 @@ assert_contains "worktree close-out: still lists the epic's next work" "$(printf
 assert_contains "worktree close-out: the next bead starts fresh from the launcher" "$c" "start acme-e4 from the workbench launcher in a fresh session"
 assert_contains "worktree close-out: ... or wb-open opens it in a new tab now" "$c" "bin/wb-open acme-e4"
 assert_not_contains "worktree close-out: no carrying on in this session" "$c" "wb-focus"
+assert_contains "worktree close-out: Claude runs wb-next for the ready beads" "$c" "bin/wb-next acme-e1"
 out="$(setstatus acme-e3 in_progress; BEADS_ACTOR=Me WB_WORKTREE="$T/wt" ptu w1 'bd update acme-e3 --claim')"
 assert_contains "worktree: claiming the epic's next bead still recommends fresh" "$(printf '%s' "$out" | pctx)" "starting fresh is recommended"
 
@@ -293,6 +296,7 @@ assert_eq "epic close-out: the last bead says the epic looks done" "$(printf '%s
 "✓ s1 closed · this session is done
   Small epic: 2 of 2 done · the epic looks finished"
 assert_contains "epic close-out: Claude offers to close the epic" "$(printf '%s' "$out" | pctx)" "bd close acme-ep2"
+assert_contains "epic close-out: the epic done, Claude still runs wb-next" "$(printf '%s' "$out" | pctx)" "bin/wb-next acme-s1"
 
 python3 - "$S/.beads/fake.json" <<'PY'
 import json, sys

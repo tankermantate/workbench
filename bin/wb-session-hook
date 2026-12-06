@@ -34,6 +34,7 @@ PICKS = 5  # next-here rows at close-out; the rest are counted
 # by full path: bin/wb-focus is on PATH only once install.sh has linked it
 FOCUS = shlex.quote(os.path.join(os.path.dirname(ME), "wb-focus"))
 OPEN = shlex.quote(os.path.join(os.path.dirname(ME), "wb-open"))
+NEXT = shlex.quote(os.path.join(os.path.dirname(ME), "wb-next"))
 ASK = ("Before you start work on a different bead (claiming it or setting it in progress), "
        "ask the user whether to continue in this session or start a fresh one. "
        f"A fresh one: `{OPEN} <bead-id>` opens a new Terminal tab already in a session on it.")
@@ -221,7 +222,11 @@ def epic_closeout(root, bead):
     exit_ = ("Finish the close-out (in a worktree space, commit and ship; when the user exits, "
              "the launcher removes the worktree once its work is merged, and keeps it otherwise), "
              "then tell the user to type /exit and start the next bead from the workbench launcher.")
-    plain = f"This session's bead {bead['id']} is closed, so the session's work is done. " + exit_
+    # one readout of what's ready, the same in every session, rather than each writing its own prose
+    readout = (f"Show the user what's ready next: run `{NEXT} {bead['id']}` and put its output in your "
+               f"reply as it prints (each bead by full id; saying \"open <id>\" starts one in a new tab, "
+               f"which you do with `{OPEN} <id>`).")
+    plain = f"This session's bead {bead['id']} is closed, so the session's work is done. " + readout + " " + exit_
     eid = bead.get("parent")
     kids = ws.children(root, eid) if eid else None
     if not kids:
@@ -240,7 +245,7 @@ def epic_closeout(root, bead):
     if done == len(kids):
         return [head + " · the epic looks finished"], (
             f"This session's bead {bead['id']} is closed, and with it every bead in its epic "
-            f"{eid}: {epic.get('title') or ''}. " + (back + " " if back else "") + f"Offer to close the epic (`bd close {eid}`). " + exit_)
+            f"{eid}: {epic.get('title') or ''}. " + (back + " " if back else "") + f"Offer to close the epic (`bd close {eid}`). " + readout + " " + exit_)
     lines, lead = [head], "  next here:  "
     for k in pick[:PICKS]:
         sec = ws.section(k)
@@ -264,6 +269,7 @@ def epic_closeout(root, bead):
     if elsewhere:
         ctx.append("Already in another session (not to offer): "
                    + "; ".join(f"{k['id']}: {k.get('title') or ''}" for k in elsewhere) + ".")
+    ctx.append(readout)
     if pick and worktree():
         ctx.append(f"Tell the user what is left in this epic. Read the closed bead's notes "
                    f"(`bd show {bead['id']}`) and the epic's description below: if they name a "

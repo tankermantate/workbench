@@ -121,6 +121,9 @@ changes or isn't on a branch. `wb-update --version` prints the installed version
   you're in carries on. Say "open acme-a2" to a session and it runs it. The first time, macOS asks
   to let Terminal control System Events. Turn Terminal on under Privacy & Security >
   Accessibility, or `wb-open` will tell you to.
+- **`wb-next`:** what's ready after a bead closes: the ready beads in its epic, then the space's
+  other ready beads, each by full id. A session runs it when its bead closes and shows you the
+  list; say "open <id>" to start one in a new tab.
 - **`✦ more…`** (the last row of the first screen) holds the commands about workbench as a whole:
   `+ new space`, `✦ open tabs`, `✦ tidy worktrees` (`wb-tidy`), `✦ health check` (`wb-doctor`)
   and `✦ update` (`wb-update`). esc or `← back` returns to your spaces.
