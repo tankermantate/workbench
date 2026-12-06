@@ -421,9 +421,11 @@ Changes go through pull requests: work on a branch (the launcher gives each sess
 worktree), push it and open a pull request. GitHub runs `tests/run.sh` on macOS for every pull
 request, and `main` only takes a merge with green tests.
 
-Releasing: in a pull request, bump `VERSION` (`X.Y`) and add a `## X.Y — <date>` section to the top
-of `CHANGELOG.md` saying what changed for users (a test keeps the two in step). Once it's merged,
-tag the merge and push the tag: `git tag vX.Y <sha> && git push origin vX.Y`. Within a day every
+Each pull request says what changed for users in its own `changes/<YYYY-MM-DD>-<slug>.md` (one
+bullet, in `CHANGELOG.md`'s voice) and never edits `CHANGELOG.md`, so parallel pull requests don't
+conflict. Releasing: in a pull request, run `scripts/release X.Y`, which bumps `VERSION` and folds
+the fragments into a `## X.Y — <date>` section at the top of `CHANGELOG.md` (a test keeps the two
+in step). Once it's merged, tag the merge and push the tag: `git tag vX.Y <sha> && git push origin vX.Y`. Within a day every
 launcher on an older version shows the notice.
 
 Designs and plans are in `docs/specs/` and `docs/plans/`.
