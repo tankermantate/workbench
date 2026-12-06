@@ -1,0 +1,77 @@
+#!/usr/bin/env python3
+"""automerge-sweep --repo OWNER/NAME: keep the repo's open pull requests merging (wb-8qd).
+
+Run by .github/workflows/automerge.yml from main, on each push to main and on a schedule:
+- a pull request with auto-merge off gets it turned on. pull_request workflows come from the
+  pull request's own snapshot, so one opened before automerge.yml existed never runs it.
+- one that conflicts with main gets the label conflicts-with-main and one comment saying how to
+  fix it: GitHub's auto-merge waits on a conflicting branch forever, and says nothing.
+- the label comes off once it merges cleanly again.
+Drafts, forks and pull requests labelled hold are left alone; one whose mergeability GitHub
+hasn't worked out yet waits for the next run. It never merges anything itself: GitHub does, once
+main's required checks pass.
+"""
+import json
+import os
+import subprocess
+import sys
+import tempfile
+
+GH = os.environ.get("WB_GH", "gh")
+LABEL = "conflicts-with-main"
+FIX = ("This pull request conflicts with main, so GitHub won't run its checks or merge it on its own. "
+       "Merge main into its branch (`git merge origin/main`; never rebase or force-push), resolve, run "
+       "the tests, push. `wb-ship` names the files. This label comes off by itself once it merges cleanly.")
+
+
+def gh(*args):
+    p = subprocess.run([GH, *args], capture_output=True, text=True)
+    return p.returncode, p.stdout, p.stderr
+
+
+def main(argv):
+    if len(argv) != 2 or argv[0] != "--repo":
+        print("usage: automerge-sweep --repo OWNER/NAME", file=sys.stderr)
+        return 2
+    repo = argv[1]
+    rc, out, err = gh("pr", "list", "--repo", repo, "--state", "open", "--limit", "100", "--json",
+                      "number,isDraft,isCrossRepository,labels,autoMergeRequest,mergeable")
+    try:
+        prs = json.loads(out) if not rc else None
+    except ValueError:
+        prs = None
+    if not isinstance(prs, list):
+        print(f"automerge-sweep: couldn't list pull requests: {err or out}", file=sys.stderr)
+        return 1
+    gh("label", "create", LABEL, "--repo", repo, "--force", "--color", "d93f0b",
+       "--description", "Conflicts with main: merge main into the branch")
+    failed = 0
+    for p in prs:
+        n = str(p.get("number"))
+        labels = {l.get("name") for l in p.get("labels") or [] if isinstance(l, dict)}
+        if p.get("isDraft") or p.get("isCrossRepository") or "hold" in labels:
+            continue
+        state = p.get("mergeable")
+        if state == "CONFLICTING":
+            if LABEL in labels:
+                continue
+            with tempfile.NamedTemporaryFile("w", suffix=".md", delete=False) as f:
+                f.write(FIX)
+            ok = not gh("pr", "edit", n, "--repo", repo, "--add-label", LABEL)[0]
+            ok = not gh("pr", "comment", n, "--repo", repo, "--body-file", f.name)[0] and ok
+            os.unlink(f.name)
+            print(f"#{n}: conflicts with main; labelled {LABEL}" + ("" if ok else " (failed)"))
+            failed += not ok
+        elif state == "MERGEABLE":
+            if LABEL in labels:
+                failed += bool(gh("pr", "edit", n, "--repo", repo, "--remove-label", LABEL)[0])
+                print(f"#{n}: merges cleanly again; label removed")
+            if p.get("autoMergeRequest") is None:
+                rc, _, err = gh("pr", "merge", n, "--auto", "--merge", "--repo", repo)
+                print(f"#{n}: auto-merge turned on" + ("" if not rc else f" (failed: {err.strip()})"))
+                failed += bool(rc)
+    return 1 if failed else 0
+
+
+if __name__ == "__main__":
+    sys.exit(main(sys.argv[1:]))

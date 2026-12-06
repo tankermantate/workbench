@@ -13,4 +13,11 @@ assert_contains "a 'hold' label keeps it open" "$y" "'hold'"
 assert_contains "turns on GitHub's auto-merge, which waits for the required checks" "$y" "gh pr merge --auto"
 assert_contains "labelling 'hold' later turns it off again" "$y" "--disable-auto"
 assert_not_contains "never merges past the checks" "$y" "--admin"
+# the sweep (wb-8qd): from main, so it reaches pull requests opened before this workflow existed,
+# and on a schedule too, since merges GitHub's auto-merge makes start no workflow of their own
+assert_contains "sweep: on each push to main" "$y" "branches: [main]"
+assert_contains "sweep: on a schedule" "$y" "schedule:"
+assert_contains "sweep: runs the script" "$y" "scripts/automerge-sweep --repo"
+assert_contains "pull request jobs don't run on push or schedule" "$y" "github.event_name == 'pull_request'"
+assert_contains "the sweep doesn't run on pull_request" "$y" "github.event_name != 'pull_request'"
 finish
