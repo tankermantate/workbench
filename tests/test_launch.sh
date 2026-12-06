@@ -125,11 +125,14 @@ assert_eq "filter-work: a bead's short id is still searched" "$(rows "$out")" "h
 assert_eq "filter-work: a match on the id shows the id, highlighted" "$(row "$out" fab-7)" $'○ \e[2m\e[1;33m7\e[0m\e[2m\e[0m  Update the policy page'
 # a typed bead id (wb-next prints full ids) is that one bead, not its words: "fab-2" is
 # fab, 2: words every bead's id or title shares
-for q in fab-2 FAB-2 2 ' fab-2 '; do
+for q in fab-2 FAB-2 ' fab-2 '; do
   out="$("$REPO/bin/wb-ui" filter-work "$T/srch" 1 "$q")"
   assert_eq "filter-work: the id '$q' is just that bead" "$(rows "$out")" "hdr: new:- msg: open:fab-2 "
 done
 assert_contains "filter-work: an id, a plain count" "$out" $'\t1 match\t'
+# a bare short id ("2") is a word too: that bead first, then any with a lone 2 (none here)
+assert_eq "filter-work: the short id '2' leads with its bead" \
+  "$("$REPO/bin/wb-ui" filter-work "$T/srch" 1 '2' | cut -f1,2 | tr '\t\n' ': ')" "hdr: new:- msg: open:fab-2 "
 assert_contains "filter-work: an id's row shows it highlighted" "$(row "$out" fab-2)" $'○ \e[2m\e[1;33m2\e[0m\e[2m\e[0m  Fabric order'
 assert_eq "filter-work: an id that's no live bead is searched as words" \
   "$("$REPO/bin/wb-ui" filter-work "$T/srch" 1 'fab-9' | cut -f1,2 | grep -c '^open')" "3"
