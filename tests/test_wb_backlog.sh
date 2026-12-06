@@ -33,6 +33,21 @@ assert_contains "preview: query words highlighted in the title" "$prev" $'\e[1;3
 assert_contains "preview: and in the description" "$prev" $'\e[1;33mSecond\e[0m line'
 assert_not_contains "preview: not in the labels" "$prev" $'labels: \e'
 assert_not_contains "preview: no query, no colour" "$("$WB" preview "$T/snap.json" acme-a1 '')" $'\e'
+# an id query highlights the id, not its pieces (prefix, digits) in the text
+cat > "$T/snapid.json" <<'EOF'
+{"acme-a1": {"id": "acme-a1", "title": "Acme a1 plan", "status": "open", "priority": 2, "description": "See acme-a1."},
+ "acme-fix": {"id": "acme-fix", "title": "Fix the shelf", "status": "open", "priority": 2}}
+EOF
+prev="$("$WB" preview "$T/snapid.json" acme-a1 'acme-a1')"
+assert_contains "preview: a full id query highlights the id" "$prev" $'\e[1;33macme-a1\e[0m  P2'
+assert_not_contains "preview: and not its pieces in the title" "$prev" $'\e[1;33mAcme'
+assert_eq "preview: nor in the description" "$(printf '%s\n' "$prev" | tail -1)" "See acme-a1."
+prev="$("$WB" preview "$T/snapid.json" acme-a1 'a1')"
+assert_contains "preview: a short id query highlights the short id" "$prev" $'acme-\e[1;33ma1\e[0m  P2'
+prev="$("$WB" preview "$T/snapid.json" acme-fix 'fix')"
+assert_contains "preview: a word-like short id highlights the id" "$prev" $'acme-\e[1;33mfix\e[0m  P2'
+assert_contains "preview: and the word, which it also is" "$prev" $'\e[1;33mFix\e[0m the shelf'
+assert_contains "preview: another bead, the word as a word" "$("$WB" preview "$T/snapid.json" acme-a1 'plan')" $'\e[1;33mplan\e[0m'
 assert_eq "preview: section and message rows (no id) show nothing" "$("$WB" preview "$T/snap.json" "")" ""
 
 reset_bd; cp "$FX/plain.json" "$FAKE_BD_DIR/stdout"

@@ -30,7 +30,9 @@
       more than one, has it; 2 for an id with no prefix. Both say why on stderr.
   wb-backlog preview FILE ID [QUERY]
       the preview pane for one bead, from a snapshot, with QUERY's words
-      highlighted in the title and description (lib/wb_search.py)
+      highlighted in the title and description (lib/wb_search.py); a QUERY
+      that is the bead's id is highlighted in its id instead (and, if it is
+      also a word, as the word)
 
 Order: wave:1, then wave:2, then everything else, then the icebox (label
 `icebox`, whatever its wave); priority within each. Closed beads are hidden, and so are
@@ -553,7 +555,15 @@ def cmd_preview(snapshot, bead_id, query=""):
     parent = b.get("parent")
     ptitle = (beads.get(parent) or {}).get("title") if parent else None
     pats = wb_search.patterns(query)
-    print(f"{bead_id}  P{b.get('priority', '?')}  {b.get('status', '?')}")
+    head = bead_id
+    if wb_search.is_id(query, bead_id):
+        # the id lights up, not its pieces (prefix, digits) in the text; a word-like id
+        # ("fix") is searched as the word too, so the word stays lit
+        at = len(bead_id) - len(query.strip())
+        head = bead_id[:at] + wb_search.HL + bead_id[at:] + wb_search.END
+        if not wb_search.is_word(query):
+            pats = []
+    print(f"{head}  P{b.get('priority', '?')}  {b.get('status', '?')}")
     print(wb_search.highlight(pats, b.get("title") or ""))
     print()
     print("parent: " + (f"{parent}  {ptitle}" if ptitle else (parent or "—")))
