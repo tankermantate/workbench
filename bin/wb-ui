@@ -23,13 +23,14 @@ spaces.tsv (wb-spaces output).
                                flagged bead, with what to decide), start here (wb-backlog's
                                picks), this week, up next, everything else, someday, each
                                bead once. A row is its title, its epic dim, then tags; the
-                               id is in the preview. Reads bd and keeps what it read in
+                               id is in the preview (and, while searching, leads the row). Reads bd and keeps what it read in
                                TMP/work.<INDEX>.json
   wb-ui filter-work TMP INDEX QUERY
                                the same lines from that copy, narrowed to beads
                                with any QUERY word (lib/wb_search.py) in short
                                id, title or description: a count, then beads with every
-                               word, then beads with some; fzf runs it on each
+                               word, then beads with some; a QUERY that is a bead's
+                               full or short id is just that bead. fzf runs it on each
                                keystroke, so it never calls bd
 """
 import json
@@ -343,7 +344,8 @@ def print_work(tmp, work, query):
     layout = row_layout(rows)
     pats = wb_search.patterns(query)
     if pats:
-        print_matches(tmp, rows, pats, layout)
+        layout["idw"] = max(len(r[1]) for r in rows) if rows else 0  # searching: ids in a column
+        print_matches(tmp, rows, query, pats, layout)
         return
     # Each bead once: to decide (every flagged bead, uncapped, since a bead left out here
     # is shown nowhere), then the picks, then the sections without the rows already shown.
@@ -368,11 +370,18 @@ def print_work(tmp, work, query):
             print_row(r, (), layout)
 
 
-def print_matches(tmp, rows, pats, layout):
+def print_matches(tmp, rows, query, pats, layout):
     """A count, then beads matching every word, then beads matching some,
     with the matched words highlighted. Within each, beads with more words in
     the title come first (a highlighted row shows why it's there), then
-    backlog order."""
+    backlog order. A query that is a bead's id, full or short, is just that bead."""
+    q = query.strip().lower()
+    exact = [r for r in rows if q in (r[0].lower(), r[1].lower())]
+    if exact:  # as words, "wb-alz.6" is wb, alz and 6: every bead's prefix and a digit
+        print(f"msg\t\t-\t{len(exact)} match\t")
+        for r in exact:
+            print_row(r, (), layout, id_pats=[re.compile(re.escape(r[1]))])
+        return
     try:
         with open(os.path.join(tmp, "snapshot.json")) as f:
             beads = json.load(f)
@@ -441,9 +450,16 @@ def waits_text(waits, titles):
     return f"waits on {len(ids)} task{'' if len(ids) == 1 else 's'}"
 
 
-def print_row(r, pats, layout, why=None, mark=None):
+def id_cell(short, pats, w):
+    """While searching, the short id leads the row, dim, so a match on it shows why."""
+    hl = wb_search.highlight(pats, short).replace(wb_search.END, wb_search.END + DIM)
+    return DIM + hl + wb_search.END + " " * (w - len(short)) + "  "
+
+
+def print_row(r, pats, layout, why=None, mark=None, id_pats=None):
     bid, short, smark, prio, _sect, title, _parent, wt, ptitle, idle, _pick, _attn, until, waits = r
     kind = "claimed" if smark == "◐" else "open"
+    lead = id_cell(short, pats if id_pats is None else id_pats, layout["idw"]) if layout.get("idw") else ""
     text = title
     if layout["titlew"]:  # cut and padded outside the highlight, so columns stay aligned
         text = cut(title, layout["titlew"])
@@ -457,7 +473,7 @@ def print_row(r, pats, layout, why=None, mark=None):
         + ([] if until == "-" else [f"deferred until {until}"])
         + ([] if waits == "-" else [waits_text(waits, layout.get("titles", {}))]))]
     # a row with no tags ends at its title or epic, not in the epic column's padding
-    print(f"{kind}\t{bid}\t{wt}\t\t{mark or smark} " + (text + "".join("  " + t for t in tags) if tags else text.rstrip(" ")))
+    print(f"{kind}\t{bid}\t{wt}\t\t{mark or smark} " + lead + (text + "".join("  " + t for t in tags) if tags else text.rstrip(" ")))
 
 
 def main(argv):
