@@ -169,14 +169,16 @@ the plan is 30 days old, the launcher shows `strategy due` again.
 **c. Build the top bead.** Open a new tab and pick Demo. The work screen puts the top of the
 backlog first:
 
-- beads that need attention (due soon, or protected and neglected);
-- in a longer backlog, "Start here": the top three ready beads and why each was picked;
-- then the NOW section, then NEXT, then the rest, highest priority first.
+- "to decide": beads grooming flagged for you (due soon, or protected and neglected), each with
+  what to decide;
+- in a longer backlog, "start here": the top three ready beads and why each was picked;
+- then "this week" (NOW), "up next" (NEXT), everything else, and "someday" (the icebox), highest
+  priority first. Each bead shows once, by its title; its id is in the pane on the right.
 
 On the right, the bead under the cursor: its description and what done looks like. Here is a
 made-up space, Acme, after grooming:
 
-![The launcher's work screen for a space: "something new", then "start here" with the top three beads, then NOW, NEXT and everything else; on the right, the chosen bead's description](images/launcher-work.svg)
+![The launcher's work screen for a space: "something new", then "start here" with the top three beads, then this week, up next and everything else; on the right, the chosen bead's description](images/launcher-work.svg)
 
 Pick the top bead. Claude starts in the space's folder, claims the bead and is told its
 description and what done looks like. In a space with `worktrees = true`, the bead also gets its

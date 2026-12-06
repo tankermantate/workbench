@@ -332,7 +332,7 @@ _wb_menu() {
   local -a pickable f
   for line in "${(@f)$(<$file)}"; do
     f=("${(@ps:\t:)line}")
-    if [[ $f[1] == (sep|msg) ]]; then
+    if [[ $f[1] == (hdr|sep|msg) ]]; then
       print -r -- "      ${(j: :)f[col,-1]}"
     elif [[ $f[1] != q ]]; then
       pickable+=($line)
@@ -393,13 +393,16 @@ _wb_screen_spaces() {
 # Screen 2. Prints the chosen line (kind, id, worktree, …); returns 1 to leave.
 # fzf can only search the text it shows, so wb-ui does the search (titles and
 # descriptions, every word then some, highlighted) and fzf reloads on each
-# keystroke. --ansi strips the highlights from the chosen line.
+# keystroke. --ansi strips the highlights from the chosen line. wb-ui's first line is
+# the hdr row (open tasks, the 30-day flow): --header-lines=1 keeps it on top, unpickable,
+# and re-reads it on each reload. The keys and the marks' legend sit in --header, not
+# --footer, which older fzf rejects.
 _wb_screen_work() {
   local i=$1 ui=$WORKBENCH_HOME/bin/wb-ui line rc
   if [[ -n ${WB_TEST_PICK_WORK-} ]] || _wb_use_fzf; then
     line=$("$ui" render-work $tmp $i | _wb_fzf "${WB_TEST_PICK_WORK-}" \
-      --delimiter=$'\t' --with-nth=4,5 --disabled --ansi --no-sort --layout=reverse \
-      --prompt="$s[1] › " --header='type to search titles and descriptions · ctrl-r: re-read · esc: plain shell' \
+      --delimiter=$'\t' --with-nth=4,5 --disabled --ansi --no-sort --layout=reverse --header-lines=1 \
+      --prompt="$s[1] › " --header=$'type to search titles and descriptions · enter: start a session · ctrl-r: re-read · esc: plain shell\n○ to do · ◐ in progress · ⊘ blocked · ! to decide' \
       --preview="${(q)WORKBENCH_HOME}/bin/wb-backlog preview ${(q)tmp}/snapshot.json {2} {q}" \
       --preview-window=right,50%,wrap \
       --bind "change:reload(${(q)ui} filter-work ${(q)tmp} $i {q})" \
