@@ -37,7 +37,11 @@ worktree by default:
 3. **Already merged**: a merged pull request from the branch into the default branch whose
    head is HEAD means it's done (exit 0, with the leaving line below), and the merge is noted on
    the bead (see 8). gh failing to list pull requests is a refusal.
-4. **Push**: `git push -u origin <branch>`, never forced. A rejected push stops everything.
+4. **Push**: first, `git merge-tree --write-tree --name-only HEAD origin/<default>`: a branch that
+   conflicts with the default branch stops here, naming the files and the fix (merge
+   `origin/<default>` in, never rebase), exit 12, nothing pushed (wb-ykl). GitHub runs no checks
+   on a conflicting pull request and its auto-merge waits on one forever without a word. Then
+   `git push -u origin <branch>`, never forced. A rejected push stops everything.
 5. **Pull request**: the open one from this branch into the default branch is reused, else
    `gh pr create --base <default> --head <branch> --fill`. A merged one behind HEAD, or a closed
    one, doesn't block a new one. Opening it is noted on the bead.
@@ -54,9 +58,11 @@ worktree by default:
    the grace period starts only once GitHub has HEAD. Still so at the deadline is exit 11,
    saying GitHub hasn't shown the commit yet.
 7. **Report.** Once CI is green (or there is none) and the review, if any, is posted, it reads
-   `gh pr view <n> --json state,mergedBy,labels,reviewDecision,autoMergeRequest,url` and prints
-   the labels as they are (a repo's own tiers, say: wb-ship doesn't read their meaning), the review
-   decision, and whether auto-merge is on. It ends by saying the pull request is green and open,
+   `gh pr view <n> --json state,mergedBy,labels,reviewDecision,autoMergeRequest,mergeable,mergeStateStatus,url`
+   and prints the labels as they are (a repo's own tiers, say: wb-ship doesn't read their meaning),
+   the review decision, whether auto-merge is on (or that it's off, so nothing merges it on its
+   own), and a BLOCKED, BEHIND or UNSTABLE merge state. One that conflicts (main moved after the
+   push) is exit 12 with the same fix as step 4. It ends by saying the pull request is green and open,
    that merging is GitHub's (the repo's required checks, its own auto-merge, or a person on
    GitHub) with its link, and that the worktree goes once it's merged. Exit 0.
 8. **Merged.** wb-ship never merges, but it notices: when the pull request is merged by the time
@@ -72,7 +78,7 @@ in the repo's required checks. A space with a `before_end` gets a warning saying
 report of an unmerged pull request, since `end-session` skips it once the branch is merged.
 
 Exit codes: 0 reported (green and open, merged, or nothing to ship) · 1 refused, red, or a failed
-gate · 2 usage · 11 checks or the review still running.
+gate · 2 usage · 11 checks or the review still running · 12 conflicts with the default branch.
 
 ## The gate and the AI review (wb-kvx.18)
 
