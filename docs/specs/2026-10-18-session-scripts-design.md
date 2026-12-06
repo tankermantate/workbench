@@ -108,7 +108,7 @@ listing the space keys.
    That is the launcher's contract today.
 10. **Otherwise launch Claude** in the worktree's project folder: `CLAUDE_CONFIG_DIR` set from the
     space's `claude_config` for that one command (removed when unset), and
-    `--dangerously-skip-permissions` unless the space is `safe` or `--safe` was given. Inside a
+    `--permission-mode auto`, or `--permission-mode manual` when the space is `safe` or `--safe` was given. Inside a
     Claude session, or without a terminal, it prints the `cd` + `claude` line to run instead and
     exits 0 (today's nested-session guard).
 

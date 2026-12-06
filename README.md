@@ -384,7 +384,7 @@ never in this repo. `spaces.example.toml` documents every key. In short:
 | `worktrees`, `space_key` | Sessions get their own worktree; `new-session <key>` names the space. |
 | `claude_config` | A non-default Claude profile (`CLAUDE_CONFIG_DIR`) for this space. |
 | `protocol` | A file every session in this space reads first. |
-| `safe` | Keep Claude's permission prompts on. |
+| `safe` | Ask before every action. Otherwise sessions start in Claude Code's auto mode: routine actions run unprompted, risky ones are still stopped. |
 | `color` | `red`, `orange`, `yellow`, `green`, `blue`, `purple` or `brown`: the space's colour in tab titles and the status line (see `wb-statusline-space`). |
 | `folder_colors` | A glob space only: colours for some of its folders, like `{ alpha = "red" }`; the rest keep its `color`. |
 | `[launcher]` `update_check` | `false`: never look for a new version (see [What runs on its own](#what-runs-on-its-own)). |

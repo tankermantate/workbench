@@ -10,6 +10,12 @@ What changed for you in each workbench release. Update with `wb-update`.
   claims a bead. A space can add its own check with `claim_check` in `spaces.toml`. `--force`
   starts anyway. A claim that fails now stops the session too, instead of only warning.
 
+- Sessions start in Claude Code's auto mode instead of skipping every permission prompt. It's
+  nearly as fast: routine reads, edits and test runs go ahead, but risky actions (production
+  deploys, force pushes, mass deletes, sending messages) are stopped. A `safe = true` space now
+  asks before every action, even if your account's default is auto. Sessions brought back after a
+  restart resume in auto mode too, including ones saved before this change.
+
 - Workbench's own pull requests merge themselves once the tests pass (label one `hold` to keep
   it open), and `main` requires the tests check. This is the workbench repo's own setting; your
   spaces' repos are unchanged.

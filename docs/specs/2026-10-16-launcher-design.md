@@ -152,11 +152,14 @@ you are working before deciding what to do in it.
 
 | Choice | Worktree space (Acme) | Plain space (personal project) |
 |---|---|---|
-| Existing bead | `new-session <id> --no-launch`, then `cd` into the worktree it printed, then `claude --dangerously-skip-permissions "<work-on-bead prompt>"` | `cd <project> && claude --dangerously-skip-permissions "<work-on-bead prompt>"` |
-| ✦ something new | `new-session <space> --no-launch` (exploratory worktree, timestamp slug), then the same `cd` + `claude` | `cd <project> && claude --dangerously-skip-permissions "<shape-it prompt>"` |
+| Existing bead | `new-session <id> --no-launch`, then `cd` into the worktree it printed, then `claude --permission-mode auto "<work-on-bead prompt>"` | `cd <project> && claude --permission-mode auto "<work-on-bead prompt>"` |
+| ✦ something new | `new-session <space> --no-launch` (exploratory worktree, timestamp slug), then the same `cd` + `claude` | `cd <project> && claude --permission-mode auto "<shape-it prompt>"` |
 
-- **Prompts are off for every launch, Acme and personal alike.** That matches `new-session`'s
-  default. A space can set `safe = true` to keep prompts on.
+- **Every launch is in auto mode, Acme and personal alike.** Routine actions run unprompted and
+  Claude Code's classifier still stops risky ones (deploys, force pushes, sends). That matches
+  `new-session`'s default. A space can set `safe = true` to be asked before every action
+  (`--permission-mode manual`). Launches skipped every prompt (`--dangerously-skip-permissions`)
+  until wb-ky8.
 - **The launcher, not `new-session`, starts Claude.** `new-session` ends in `exec claude`, which
   leaves the parent shell wherever it started. Running `--no-launch` and then launching Claude
   itself is what puts the shell in the worktree when Claude exits. This needs one small addition
