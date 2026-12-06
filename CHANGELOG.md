@@ -10,6 +10,10 @@ What changed for you in each workbench release. Update with `wb-update`.
   asks before every action, even if your account's default is auto. Sessions brought back after a
   restart resume in auto mode too, including ones saved before this change.
 
+- Re-running `install.sh` (setup, `wb-update`) no longer fails to reload the grooming or snapshot
+  agent when one of them is mid-run: it waits for the old agent to be gone (up to 30 seconds)
+  before loading the new one, and says how to load it if it's still there.
+
 - `wb-open`'s bead goes only to the tab it opened. A tab you open meanwhile, or one resuming a
   session after a restart, no longer takes the bead or lets it expire. When the new tab doesn't
   start the session, `wb-open` says so, and tells you to run `launch <id>` there, instead of

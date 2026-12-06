@@ -5,7 +5,7 @@
 # create (the launch agents are ours: re-running rewrites them).
 #   --no-schedule   skip the launch agents
 # WORKBENCH_DRY_RUN=1 prints the launchctl commands instead of running them;
-# WB_LAUNCH_AGENTS_DIR moves ~/Library/LaunchAgents (the tests use both).
+# WB_LAUNCH_AGENTS_DIR moves ~/Library/LaunchAgents and WB_LAUNCHCTL swaps launchctl (the tests use them).
 set -euo pipefail
 schedule=1
 for arg in "$@"; do
@@ -85,9 +85,20 @@ install_agent() {
     echo "DRY-RUN: launchctl bootstrap $domain $plist"
     return 0
   fi
-  # bootout first, so a re-run replaces the loaded agent; it fails harmlessly when none is loaded
-  launchctl bootout "$domain/$label" 2>/dev/null || true
-  launchctl bootstrap "$domain" "$plist" || echo "note: launchctl bootstrap failed; load it with: launchctl bootstrap $domain $plist" >&2
+  local lc="${WB_LAUNCHCTL:-launchctl}" polls="${WB_BOOTOUT_POLLS:-60}" i=0
+  # bootout first, so a re-run replaces the loaded agent; it fails harmlessly when none is loaded.
+  # It returns before a running job has exited, and a bootstrap then fails (5: Input/output
+  # error), so wait for the agent to be gone: up to 30s, past launchd's 20s SIGTERM-to-SIGKILL.
+  "$lc" bootout "$domain/$label" 2>/dev/null || true
+  while "$lc" print "$domain/$label" >/dev/null 2>&1; do
+    i=$((i + 1))
+    if [ "$i" -ge "$polls" ]; then
+      echo "note: $label is still loaded; once its run ends, load it with: launchctl bootstrap $domain $plist" >&2
+      return 0
+    fi
+    sleep 0.5
+  done
+  "$lc" bootstrap "$domain" "$plist" || echo "note: launchctl bootstrap failed; load it with: launchctl bootstrap $domain $plist" >&2
 }
 install_schedule() {
   if [ -z "${WORKBENCH_DRY_RUN:-}" ] && [ "$(uname)" != Darwin ]; then
