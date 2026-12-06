@@ -9,9 +9,9 @@ ws_rows() { "$WB_HOME/bin/wb-spaces"; }
 ws_split() {
   local f
   IFS=$'\t' read -r S_LABEL S_GROUP S_ROOT S_BEADS S_WORKTREES S_SESSION_CMD S_KEY \
-    S_CLAUDE_CONFIG S_PROTOCOL S_SAFE S_GH_ACCOUNT S_ON_CREATE S_BEFORE_END S_AFTER_END <<< "$1"
+    S_CLAUDE_CONFIG S_PROTOCOL S_SAFE S_GH_ACCOUNT S_ON_CREATE S_BEFORE_END S_AFTER_END S_CLAIM_CHECK <<< "$1"
   for f in S_LABEL S_GROUP S_ROOT S_BEADS S_WORKTREES S_SESSION_CMD S_KEY S_CLAUDE_CONFIG \
-           S_PROTOCOL S_SAFE S_GH_ACCOUNT S_ON_CREATE S_BEFORE_END S_AFTER_END; do
+           S_PROTOCOL S_SAFE S_GH_ACCOUNT S_ON_CREATE S_BEFORE_END S_AFTER_END S_CLAIM_CHECK; do
     if [ "${!f}" = "-" ]; then printf -v "$f" '%s' ""; fi
   done
 }
@@ -57,8 +57,10 @@ ws_quote() {
   printf '%s' "$out"
 }
 
-# ws_bead_info ROOT ID: BEAD_TYPE and BEAD_TITLE from 'bd show ID --json' in ROOT.
-# bd can print 'Warning: …' lines before the JSON; a slow bd counts as not found.
+# ws_bead_info ROOT ID: BEAD_TYPE, BEAD_TITLE, BEAD_STATUS and BEAD_WORKTREE (the worktree it
+# is claimed in, read as end-session and wb-tidy read it: lib/wb_session.py worktree_of) from
+# 'bd show ID --json' in ROOT. bd can print 'Warning: …' lines before the JSON; a slow bd
+# counts as not found.
 ws_bead_info() {
   local out
   out=$(cd "$1" && ws_timeout "${WB_BD_TIMEOUT:-5}" "${WB_BD:-bd}" show "$2" --json 2>/dev/null </dev/null) \
@@ -67,6 +69,8 @@ ws_bead_info() {
   # '[warn] …' can look like JSON too.
   out=$(printf '%s' "$out" | python3 -c '
 import json, re, sys
+sys.path.insert(0, sys.argv[1])
+from wb_session import worktree_of
 t = sys.stdin.read()
 for m in re.finditer(r"^[\[{]", t, re.M):
     try:
@@ -77,12 +81,12 @@ for m in re.finditer(r"^[\[{]", t, re.M):
         b = b[0] if b else None
     if isinstance(b, dict):
         clean = lambda v: " ".join(str(v or "").split())
-        print(clean(b.get("issue_type")), clean(b.get("title")), sep="\t")
+        print(clean(b.get("issue_type")), clean(b.get("status")), clean(worktree_of(b)),
+              clean(b.get("title")), sep="\x1f")  # not a tab: read collapses empty tab fields
         sys.exit(0)
 sys.exit(1)
-' 2>/dev/null) || return 1
-  BEAD_TYPE=${out%%$'\t'*}
-  BEAD_TITLE=${out#*$'\t'}
+' "$WB_HOME/lib" 2>/dev/null) || return 1
+  IFS=$'\x1f' read -r BEAD_TYPE BEAD_STATUS BEAD_WORKTREE BEAD_TITLE <<< "$out"
   [ -n "$BEAD_TITLE" ]
 }
 

@@ -4,6 +4,12 @@ What changed for you in each workbench release. Update with `wb-update`.
 
 ## Unreleased
 
+- A new session won't start on a bead someone is already building. `new-session` (and the
+  launcher) now refuses, before making anything, a bead that is in progress in another worktree
+  that still exists, or one an open pull request names (on GitHub), which is how a cloud run
+  claims a bead. A space can add its own check with `claim_check` in `spaces.toml`. `--force`
+  starts anyway. A claim that fails now stops the session too, instead of only warning.
+
 - Sessions start in Claude Code's auto mode instead of skipping every permission prompt. It's
   nearly as fast: routine reads, edits and test runs go ahead, but risky actions (production
   deploys, force pushes, mass deletes, sending messages) are stopped. A `safe = true` space now
