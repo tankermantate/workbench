@@ -43,9 +43,10 @@ you are working before deciding what to do in it.
 - A space with a working bead store shows counts. A project with no store, or one bd cannot read,
   is still listed, because "something new" works anywhere.
 - A space whose bd read fails or times out shows `(bd unavailable)` and stays selectable.
-- `✦ more…`, after the spaces, opens a submenu of workbench-wide commands (`+ new space`,
-  `✦ open tabs`, tidy, health check, update); esc or `← back` comes back here. It starts nothing
-  unless `+ new space` does, so it doesn't change the space-first order. `✦ open tabs` shows
+- `✦ more…`, after the spaces, opens a submenu of workbench-wide commands (`New space`,
+  `All open tabs`, clean up, check my setup, update, sync the roadmap page); esc or `← back` comes
+  back here. It starts nothing unless `New space` or the sync does, so it doesn't change the
+  space-first order. `All open tabs` shows
   `wb-tabs` and comes back to the submenu. Specs: `2026-11-05-tabs-view-design.md`,
   `2026-11-21-new-space-design.md` (which moved `✦ open tabs` there).
 
