@@ -9,7 +9,7 @@ WB_HOME="$(cd "$(dirname "$(readlink -f "$0")")/.." && pwd)"
 
 usage() {
   cat <<'EOF'
-Usage: new-session <bead-id> [--space <key>] [--no-launch] [--safe]
+Usage: new-session <bead-id> [--space <key>] [--no-launch] [--safe] [--force]
        new-session <space-key> [topic words...] [--no-launch] [--safe]
 
   <bead-id>     work on that bead: branch feat/<title> (fix/<title> for a bug); the bead is claimed
@@ -18,6 +18,9 @@ Usage: new-session <bead-id> [--space <key>] [--no-launch] [--safe]
                 worktree space's bead store is asked
   --no-launch   set up only; the last line is WORKTREE_DIR=<project folder>
   --safe        keep Claude's permission prompts on
+  --force       start on the bead even if it looks held elsewhere (in progress in another
+                live worktree, named by an open pull request, or refused by the space's
+                claim_check)
 
 Spaces: ~/.config/workbench/spaces.toml (WORKBENCH_CONFIG overrides).
 Worktrees: ~/.worktrees/<key>-<slug> (WB_WORKTREES_DIR overrides).
@@ -25,11 +28,12 @@ EOF
 }
 die() { echo "new-session: $1" >&2; exit "${2:-2}"; }
 
-LAUNCH=1; SAFE=0; SPACE=""; POS=()
+LAUNCH=1; SAFE=0; FORCE=0; SPACE=""; POS=()
 while [ $# -gt 0 ]; do
   case "$1" in
     --no-launch) LAUNCH=0; shift ;;
     --safe) SAFE=1; shift ;;
+    --force) FORCE=1; shift ;;
     --space=*) SPACE=${1#--space=}; shift ;;
     --space)
       if [ -z "${2:-}" ] || [ "${2#--}" != "$2" ]; then die "--space needs a space key"; fi
@@ -113,6 +117,69 @@ else
   BASE=$DEFAULT
 fi
 
+# ---- is anyone else building this bead? Asked before anything is made (wb-03x). bd's --claim
+# is no fence here: it re-claims an in-progress bead for the same assignee, and every session
+# on this Mac is the owner's. A cloud run claims by opening a pull request bd can't see.
+held() {
+  echo "new-session: $BEAD is already being built: $1" >&2
+  [ -z "${2:-}" ] || echo "             $2" >&2
+  echo "             Nothing was made. If that claim is stale, start anyway with: new-session $BEAD --force" >&2
+  exit 1
+}
+if [ -n "$BEAD" ] && [ "$FORCE" -eq 1 ]; then
+  echo "  note: --force: not checking whether $BEAD is held elsewhere." >&2
+elif [ -n "$BEAD" ]; then
+  # 1. In progress in another worktree that still exists. One that's gone held it once (an
+  #    end-session kept the branch; the bead stays in progress): carrying on is the point.
+  if [ "$BEAD_STATUS" = in_progress ]; then
+    if [ -n "$BEAD_WORKTREE" ] && [ "$BEAD_WORKTREE" != "$WORKTREE" ] && [ -d "$BEAD_WORKTREE" ]; then
+      held "it is in progress in the worktree $BEAD_WORKTREE." \
+           "Carry on there (cd to it and run claude), or end that session first (end-session $BEAD_WORKTREE)."
+    elif [ -z "$BEAD_WORKTREE" ]; then
+      echo "  note: $BEAD is already in progress, with no worktree recorded (claimed by hand?); starting on it." >&2
+    fi
+  fi
+  # 2. An open pull request naming it, other than this branch's own. Only for a GitHub origin
+  #    (WB_PR_CHECK=1 forces it, 0 skips it); one that can't be listed is a refusal.
+  case "${WB_PR_CHECK:-}" in
+    1) pr_check=1 ;;
+    0) pr_check=0 ;;
+    *) case "$(git -C "$REPO" remote get-url origin 2>/dev/null)" in
+         *github.com[:/]*) pr_check=1 ;;
+         *) pr_check=0 ;;
+       esac ;;
+  esac
+  if [ "$pr_check" = 1 ]; then
+    if ! prs=$(cd "$REPO" && ws_timeout "${WB_GH_TIMEOUT:-20}" "${WB_GH:-gh}" pr list --state open --limit 500 \
+                 --json number,title,body,headRefName,url </dev/null 2>/dev/null) \
+       || ! named=$(printf '%s' "$prs" | python3 -c '
+import json, re, sys
+bead, branch = sys.argv[1:]
+# the id itself, not a child (<id>.3) or a longer id (<id>5)
+pat = re.compile(r"(?<![\w.-])" + re.escape(bead) + r"(?![\w-]|\.\w)", re.I)
+for p in json.loads(sys.stdin.read() or "[]"):
+    if p.get("headRefName") != branch and any(pat.search(p.get(k) or "") for k in ("title", "body")):
+        print(p.get("url") or "#%s" % p.get("number"))
+' "$BEAD" "$BRANCH"); then
+      held "or maybe not: couldn't list the open pull requests (gh pr list failed or was slow)," \
+           "so a cloud run's claim can't be ruled out."
+    fi
+    if [ -n "$named" ]; then
+      held "an open pull request names it: $(printf '%s' "$named" | tr '\n' ' ')" \
+           "Carry on in that pull request's branch, or close it first."
+    fi
+  fi
+  # 3. The space's own check (claim_check), in the main checkout's project folder: any exit
+  #    but 0 refuses, a can't-tell (exit 2, say) included.
+  if [ -n "$S_CLAIM_CHECK" ]; then
+    echo "→ claim_check: $S_CLAIM_CHECK"
+    export WB_SPACE="$S_KEY" WB_WORKTREE="$WORKTREE" WB_SOURCE="$SOURCE" WB_BRANCH="$BRANCH" WB_BEAD="$BEAD"
+    cc=0
+    (cd "$SOURCE" && ws_timeout "${WB_CLAIM_CHECK_TIMEOUT:-120}" sh -c "$S_CLAIM_CHECK" </dev/null) || cc=$?
+    [ "$cc" -eq 0 ] || held "the space's claim_check refused it (exit $cc; its output is above)."
+  fi
+fi
+
 # ---- create
 echo "→ creating worktree at $WORKTREE on branch $BRANCH (from $BASE)"
 mkdir -p "$WT_DIR"
@@ -184,10 +251,17 @@ case "$WORKTREE" in "$home"/*) SHOWN="~${WORKTREE#"$home"}" ;; esac
 if [ -n "$BEAD" ]; then
   echo "→ claiming $BEAD"
   # Bounded: a bd stuck behind a lock must not hold up the session.
-  (cd "$SOURCE" && ws_timeout "${WB_BD_WRITE_TIMEOUT:-30}" "${WB_BD:-bd}" update "$BEAD" --claim \
+  # A failed claim stops the session (wb-03x): a session on a bead it couldn't claim is one
+  # no other session, and none of the checks above, can see.
+  if ! (cd "$SOURCE" && ws_timeout "${WB_BD_WRITE_TIMEOUT:-30}" "${WB_BD:-bd}" update "$BEAD" --claim \
      --append-notes "Branch: $BRANCH (worktree at $SHOWN)" --set-metadata "wb_worktree=$SHOWN" \
-     </dev/null >/dev/null) \
-    || echo "  warning: couldn't claim $BEAD; the session starts anyway." >&2
+     </dev/null >/dev/null); then
+    echo "new-session: couldn't claim $BEAD (bd update --claim failed or was slow; someone else may hold it)," >&2
+    echo "             so the session doesn't start: no one else could see it was building $BEAD." >&2
+    echo "             The worktree is at $WORKTREE; remove it with: end-session --force $WORKTREE" >&2
+    echo "             then try again." >&2
+    exit 1
+  fi
 fi
 
 cat <<EOF

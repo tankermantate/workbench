@@ -171,7 +171,11 @@ end-session [<worktree>]           # remove it by hand (the launcher does it whe
 ```
 
 `new-session` fetches, branches from the default branch, points the worktree at the space's bead
-store, runs the space's `on_create` hook, claims the bead and starts Claude.
+store, runs the space's `on_create` hook, claims the bead and starts Claude. It first refuses a bead
+someone else is already building, before making anything: one in progress in another worktree that
+still exists, one an open pull request names (on a GitHub origin; a cloud run claims a bead that
+way, and bd can't see it), or one the space's `claim_check` refuses. `--force` starts anyway. A
+claim that fails stops the session too, since no one else could see it was building the bead.
 
 When Claude exits in a session the launcher started, the launcher runs `end-session --if-merged`
 on the worktree, so you don't have to: a branch that is merged, with its bead closed, goes (worktree
@@ -387,6 +391,7 @@ never in this repo. `spaces.example.toml` documents every key. In short:
 | `judge_env` | Variables the grooming judge needs beyond its allowlist (a proxy, Bedrock), with their values. |
 | `gh_account` | The `gh` account to switch to before fetching, and the one `end-session` and `wb-tidy` ask GitHub as whether a pull request squash-merged a branch. |
 | `on_create`, `before_end` | Hooks: one-line shell commands, run in the worktree with `WB_SPACE`, `WB_WORKTREE`, `WB_PROJECT`, `WB_SOURCE`, `WB_BRANCH`, `WB_BEAD` set, and `WB_SHA` for `before_end`. Keep private setup scripts in `~/.config/workbench/hooks/`. |
+| `claim_check` | Hook run by `new-session` before it makes anything for a bead, in the main checkout's project folder, with `WB_SPACE`, `WB_WORKTREE` (not made yet), `WB_SOURCE`, `WB_BRANCH`, `WB_BEAD` set. Any exit but 0 refuses the bead (`--force` skips it), so a "couldn't check" refuses too. For a repo's own rule about who is building what. |
 | `after_end` | Hook run by `end-session` right after the worktree is removed, on every path including `--force`, in the main checkout's project folder (the worktree is gone), with the same variables. For cleanup outside the folder. A failure or a 60 s hang only warns. |
 
 **Long commands run in the background.** Sessions the launcher starts run `wb-ship` as a background

@@ -67,6 +67,19 @@ listing the space keys.
    `<default>` is the **default branch**, found the same way by both scripts: `origin/HEAD`'s target
    when there is an `origin` that sets it, else `main` if that branch exists, else `master` if it
    exists, else the main checkout's current branch.
+3b. **Held elsewhere?** Bead shape only, unless `--force` (which says on stderr that it didn't
+   check). Added by wb-03x: bd's `--claim` re-claims an in-progress bead for the same assignee
+   (checked on bd 1.1.0), and every session on the Mac is the owner's, so the claim is no fence;
+   and a cloud run claims by opening a pull request, which bd can't see. Refused with exit 1,
+   before anything is made, naming the holder and `new-session <id> --force`, when:
+   - the bead is `in_progress` and claimed in another worktree (`worktree_of`: the `wb_worktree`
+     link, else the last claim note) that still exists. One that's gone is a session that ended
+     with the work unfinished, so carrying on is allowed. In progress with no worktree recorded
+     only notes it;
+   - an open pull request names the bead id (not a child `<id>.N` or a longer id) in its title or
+     body, other than one on this branch. Only for a GitHub origin (`WB_PR_CHECK=1` forces it, `0`
+     skips it); when `gh pr list` fails or takes over 20 s (`WB_GH_TIMEOUT`) it refuses too;
+   - the space's `claim_check` hook (below) exits non-zero.
 4. **Create** the worktree on the new branch.
 5. **Beads link.** If the space has a bead store (the nearest `.beads` from `root` up to the repo
    top that holds bd's `config.yaml` or `metadata.json`; a `.beads` without them, such as old exports
@@ -85,7 +98,9 @@ listing the space keys.
    bead's existing notes. The metadata link is what survives a later session that does replace them
    (`bd update --notes`), so readers (`lib/wb_session.py` `worktree_of`: the launcher's resume offer,
    `end-session`, `wb-tidy`) take it first and fall back to the last claim note, for beads claimed
-   before it existed. A failed claim is a warning; the session still starts.
+   before it existed. A failed claim stops the session (exit 1; the worktree stays and the message
+   gives `end-session --force <path>`): a session on a bead it couldn't claim is one no other
+   session can see (wb-03x).
 8. **Banner**: space, worktree, branch, project folder, bead.
 9. **`--no-launch`**: the last line is `WORKTREE_DIR=<worktree>/<project folder>`, and it exits 0.
    That is the launcher's contract today.
@@ -164,7 +179,7 @@ Changed:
 
 ## Configuration
 
-Three new optional fields (a fourth, `after_end`, since) on a `[[space]]`, used only with `worktrees = true`. A personal repo
+Three new optional fields (a fourth, `after_end`, and a fifth, `claim_check`, since) on a `[[space]]`, used only with `worktrees = true`. A personal repo
 leaves all three out.
 
 | Field | When | On failure |
@@ -172,6 +187,7 @@ leaves all three out.
 | `gh_account` | before `git fetch`: if `gh auth status --active` shows another account, `gh auth switch --user <it>` | a warning (gh missing or the switch failed); the fetch is still tried, as today |
 | `on_create` | `new-session` step 6, in the new worktree's project folder | `new-session` stops with exit 1 and the hook's output. The worktree stays; the message gives `end-session --force <path>` to remove it. The bead is not claimed. |
 | `before_end` | `end-session`, only when something is at risk and `--force` wasn't given, in the worktree's project folder | `end-session` refuses with exit 1, shows the hook's output, keeps the worktree |
+| `claim_check` | `new-session`, bead shape only, after the fetch and before anything is made (step 3b), in the main checkout's project folder (`WB_SOURCE`), with `WB_SPACE`, `WB_WORKTREE` (the path it will have), `WB_SOURCE`, `WB_BRANCH`, `WB_BEAD`. Bounded at 120 s (`WB_CLAIM_CHECK_TIMEOUT`). Added by wb-03x | fail-closed: any exit but 0 (a can't-tell included) refuses the bead with exit 1 and nothing made; `--force` skips it |
 | `after_end` | `end-session`, right after `git worktree remove`, on every path (`--force` and nothing-at-risk included), in the main checkout's project folder (`WB_SOURCE`), since the worktree is gone. For cleanup that lives outside the folder, such as local databases keyed on the worktree's path. Added by wb-9bo | fail-open: a warning, and `end-session` still exits 0. A hook still running after 60 s (`WB_AFTER_END_TIMEOUT`) is killed, with the same warning |
 
 Hooks are strings run with `sh -c`, so `~/…` and `$VAR` work. They come from the user's own
@@ -201,7 +217,7 @@ Other config changes:
   folders would share one key, which is an error). Duplicate keys are a config error (exit 4).
 - `wb-spaces` prints three more columns at the end of each row: `gh_account`, `on_create`,
   `before_end` (`-` when unset). Existing columns keep their positions. `after_end` (wb-9bo) is a 14th
-  column after them.
+  column after them, and `claim_check` (wb-03x) a 15th.
 
 ### This machine's Acme space, after cutover
 
@@ -227,7 +243,8 @@ before_end = 'test -f ~/.local/state/acme-predeploy/$WB_SHA || { echo "predeploy
 | `git fetch` fails | error; exit 1; nothing created |
 | bd in the worktree uses another store, or can't say which | exit 1; worktree kept; message names `end-session --force <path>`; `on_create` not run; bead not claimed |
 | `on_create` fails | exit 1; worktree kept; message names `end-session --force <path>`; bead not claimed |
-| claim fails | warning; session continues |
+| claim fails | exit 1; worktree kept; message names `end-session --force <path>` |
+| bead held elsewhere (in progress in another live worktree, named by an open pull request, refused by `claim_check`), or open pull requests can't be listed | exit 1 before anything is made; message names the holder and `new-session <id> --force` |
 | Ctrl-C during `new-session` from the launcher | the launcher's existing message (half-made worktree, `git worktree list`) |
 | `before_end` fails | `end-session` refuses; worktree kept |
 | `end-session` can't read the config | refuses with the reason; `--force` overrides |
