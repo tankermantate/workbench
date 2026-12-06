@@ -1,0 +1,64 @@
+#!/usr/bin/env python3
+"""release X.Y [repo]: cut a release in the working tree. Bumps VERSION, folds every
+changes/<date>-<slug>.md fragment (newest first) into a dated `## X.Y — <date>` section at the
+top of CHANGELOG.md, and deletes the fragments. Commit the result in a pull request, then tag
+the merge. Fragments exist so parallel pull requests never edit the same lines (wb-pql).
+WB_TODAY is a seam for the date."""
+import datetime
+import os
+import re
+import sys
+
+FRAG = re.compile(r"^\d{4}-\d{2}-\d{2}-[a-z0-9-]+\.md$")
+
+
+def fail(msg):
+    print(f"release: {msg}", file=sys.stderr)
+    return 1
+
+
+def parse(v):
+    m = re.fullmatch(r"(\d+)\.(\d+)", v.strip())
+    return (int(m.group(1)), int(m.group(2))) if m else None
+
+
+def main(argv):
+    if len(argv) not in (1, 2):
+        return fail("usage: scripts/release X.Y [repo]")
+    new = argv[0]
+    root = argv[1] if len(argv) == 2 else os.path.join(os.path.dirname(os.path.realpath(__file__)), "..")
+    if not parse(new):
+        return fail(f"{new} is not X.Y")
+    with open(os.path.join(root, "VERSION")) as f:
+        old = f.read().strip()
+    if parse(old) and parse(new) <= parse(old):
+        return fail(f"{new} is not newer than VERSION ({old})")
+    cdir = os.path.join(root, "changes")
+    frags = sorted((n for n in os.listdir(cdir) if FRAG.match(n)), reverse=True) if os.path.isdir(cdir) else []
+    if not frags:
+        return fail("no changes/ fragments to release; nothing has changed for users")
+    body = []
+    for n in frags:
+        with open(os.path.join(cdir, n)) as f:
+            body.append(f.read().strip("\n"))
+    path = os.path.join(root, "CHANGELOG.md")
+    with open(path) as f:
+        text = f.read()
+    today = os.environ.get("WB_TODAY") or datetime.date.today().isoformat()
+    section = f"## {new} — {today}\n\n" + "\n\n".join(body) + "\n\n"
+    m = re.search(r"^## ", text, re.M)
+    text = text[:m.start()] + section + text[m.start():] if m else text.rstrip("\n") + "\n\n" + section
+    with open(path, "w") as f:
+        f.write(text)
+    with open(os.path.join(root, "VERSION"), "w") as f:
+        f.write(new + "\n")
+    for n in frags:
+        os.remove(os.path.join(cdir, n))
+    print(f"workbench {old} → {new}: {len(frags)} change(s) folded into CHANGELOG.md.\n"
+          f"Commit VERSION, CHANGELOG.md and the removed fragments in a pull request; once it merges:\n"
+          f"  git tag v{new} <merge sha> && git push origin v{new}")
+    return 0
+
+
+if __name__ == "__main__":
+    sys.exit(main(sys.argv[1:]))

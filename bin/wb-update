@@ -160,6 +160,21 @@ def changes_since(h, old):
     return "\n".join(out).strip()
 
 
+def pending_changes(h, before):
+    """The changes/ fragments added since commit before: what a pull brought that no release
+    has folded into CHANGELOG.md yet."""
+    r = git("diff", "--name-only", "--diff-filter=A", before, "HEAD", "--", "changes/", cwd=h)
+    out = []
+    for name in sorted((r.stdout.split() if r and r.returncode == 0 else []), reverse=True):
+        if re.match(r"changes/\d{4}-\d{2}-\d{2}-[a-z0-9-]+\.md$", name):
+            try:
+                with open(os.path.join(h, name)) as f:
+                    out.append(f.read().strip("\n"))
+            except OSError:
+                pass
+    return "\n\n".join(out)
+
+
 def schedule_installed():
     agents = os.environ.get("WB_LAUNCH_AGENTS_DIR") or os.path.expanduser("~/Library/LaunchAgents")
     return any(os.path.exists(os.path.join(agents, f"workbench.{n}.plist")) for n in ("groom", "restore-save"))
@@ -198,6 +213,9 @@ def update():
             print(f"\nWhat's new:\n\n{news}")
     else:
         print(f"workbench {new}: pulled the latest fixes (no new release).")
+    pending = pending_changes(h, before)
+    if pending:
+        print(f"\nNot yet in a release:\n\n{pending}")
     print("\nOpen a new tab to use the new launcher.")
     return 0
 
