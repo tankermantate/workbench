@@ -1,0 +1,28 @@
+#!/usr/bin/env bash
+# Fake launchctl, with launchd's bootout race: bootout returns at once, but a job still exiting
+# keeps the agent loaded, and bootstrap fails (5: Input/output error) until it's gone.
+# State in $FAKE_LAUNCHCTL_DIR, one file per label; every call is logged to its log.
+#   bootout D/L     exit 0; the agent stays loaded for $FAKE_LAUNCHCTL_LINGER more print
+#                   calls (default 0; "forever" never goes)
+#   print D/L       exit 0 while loaded, 113 ("Could not find service") once gone
+#   bootstrap D P   exit 5 while loaded, else loads P's label
+d="${FAKE_LAUNCHCTL_DIR:?}"; mkdir -p "$d"
+echo "$*" >> "$d/log"
+case "$1" in
+  bootout)
+    f="$d/${2##*/}"; [ -e "$f" ] || { echo "Boot-out failed: 3: No such process" >&2; exit 3; }
+    echo "${FAKE_LAUNCHCTL_LINGER:-0}" > "$f" ;;
+  print)
+    f="$d/${2##*/}"; [ -e "$f" ] || { echo "Could not find service \"${2##*/}\"" >&2; exit 113; }
+    n="$(cat "$f")"
+    case "$n" in
+      loaded|forever) ;;
+      0) rm -f "$f"; echo "Could not find service \"${2##*/}\"" >&2; exit 113 ;;
+      *) echo $((n - 1)) > "$f" ;;
+    esac ;;
+  bootstrap)
+    label="$(basename "$3" .plist)"
+    if [ -e "$d/$label" ]; then echo "Bootstrap failed: 5: Input/output error" >&2; exit 5; fi
+    echo loaded > "$d/$label" ;;
+  *) echo "fake-launchctl: unexpected $*" >&2; exit 64 ;;
+esac

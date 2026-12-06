@@ -34,6 +34,8 @@ import wb_session  # noqa: E402
 import wb_space  # noqa: E402
 
 OSASCRIPT = os.environ.get("WB_OSASCRIPT", "osascript")
+# A session started unprompted (auto mode, or the skip flag that came before it) resumes in auto mode.
+AUTO = ["--permission-mode", "auto"]
 SKIP = "--dangerously-skip-permissions"
 KEEP_DAYS = 7
 CLAIM_WINDOW = 300  # seconds: a queued session nobody claimed by then is not resumed by surprise later
@@ -68,8 +70,8 @@ def fail(message):
 
 # ---- save
 
-def skip_flags(pids):
-    """{pid: whether its argv has --dangerously-skip-permissions}. Only that one flag is kept:
+def auto_flags(pids):
+    """{pid: whether its argv runs it unprompted (auto mode or the skip flag)}. Only that is kept:
     argv also holds the launcher's opening prompt, which a resume must not send again."""
     if not pids:
         return {}
@@ -82,7 +84,9 @@ def skip_flags(pids):
     for line in out.splitlines():
         f = line.split(None, 1)
         if f and f[0].isdigit():
-            found[int(f[0])] = SKIP in (f[1].split() if len(f) > 1 else [])
+            args = f[1].split() if len(f) > 1 else []
+            found[int(f[0])] = SKIP in args or "--permission-mode=auto" in args or any(
+                a == "--permission-mode" and b == "auto" for a, b in zip(args, args[1:]))
     return found
 
 
@@ -134,13 +138,13 @@ def save(quiet, without=None):
                     f"(pids {', '.join(map(str, unknown))}); is wb-spaces reading spaces.toml? No snapshot written.")
     live = [(pid, j) for pid, j in live if j.get("kind", "interactive") == "interactive" and isinstance(j.get("cwd"), str)
             and j.get("sessionId") != without]  # a session ending still runs while its hook saves
-    flags = skip_flags([pid for pid, _ in live])
+    flags = auto_flags([pid for pid, _ in live])
     entries = []
     for pid, j in live:
         rec = wb_session.load(j["sessionId"]) or {}
         wt = linked_worktree(j["cwd"])
         entries.append({"session": j["sessionId"], "cwd": j["cwd"], "config": j["_dir"],
-                        "skip_permissions": flags.get(pid, False), "name": str(j.get("name") or ""),
+                        "auto_mode": flags.get(pid, False), "name": str(j.get("name") or ""),
                         # a done bead's goal would be handed back to the session on resume
                         "space_root": rec.get("root"), "bead": None if rec.get("done") else rec.get("bead"),
                         "worktree": wt and wt[0], "repo": wt and wt[1], "branch": wt and wt[2]})
@@ -425,8 +429,8 @@ def exec_ticket(ticket):
             cmd += ["--settings", p.stdout.strip()]
     except (OSError, subprocess.SubprocessError):
         pass
-    if e.get("skip_permissions"):
-        cmd.append(SKIP)
+    if e.get("auto_mode") or e.get("skip_permissions"):  # skip_permissions: a snapshot from before auto mode
+        cmd += AUTO
     cmd += ["--resume", sid]
     try:
         os.remove(ticket)

@@ -17,7 +17,7 @@ Usage: new-session <bead-id> [--space <key>] [--no-launch] [--safe]
   --space KEY   the bead's space (the launcher passes it); otherwise each
                 worktree space's bead store is asked
   --no-launch   set up only; the last line is WORKTREE_DIR=<project folder>
-  --safe        keep Claude's permission prompts on
+  --safe        ask before every action (otherwise: auto mode)
 
 Spaces: ~/.config/workbench/spaces.toml (WORKBENCH_CONFIG overrides).
 Worktrees: ~/.worktrees/<key>-<slug> (WB_WORKTREES_DIR overrides).
@@ -215,7 +215,8 @@ if [ -n "$BEAD" ]; then ENVS+=("WB_BEAD=$BEAD"); fi
 CMD=(claude)
 # Without the hooks the session still starts; it just won't know its bead.
 if SETTINGS=$("$WB_HOME/bin/wb-session-hook" settings-file 2>/dev/null); then CMD+=(--settings "$SETTINGS"); fi
-if [ "$SAFE" -eq 0 ] && [ "$S_SAFE" != 1 ]; then CMD+=(--dangerously-skip-permissions); fi
+# auto mode: routine actions run unprompted, risky ones are still stopped; a safe space asks every time
+if [ "$SAFE" -eq 0 ] && [ "$S_SAFE" != 1 ]; then CMD+=(--permission-mode auto); else CMD+=(--permission-mode manual); fi
 cd "$PROJECT"
 if [ -n "${WORKBENCH_DRY_RUN:-}" ]; then
   echo "DRY-RUN: cd $(ws_quote "$PROJECT") && $(ws_quote "${ENVS[@]}" "${CMD[@]}")"

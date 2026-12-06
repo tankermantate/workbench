@@ -4,6 +4,25 @@ What changed for you in each workbench release. Update with `wb-update`.
 
 ## Unreleased
 
+- Sessions start in Claude Code's auto mode instead of skipping every permission prompt. It's
+  nearly as fast: routine reads, edits and test runs go ahead, but risky actions (production
+  deploys, force pushes, mass deletes, sending messages) are stopped. A `safe = true` space now
+  asks before every action, even if your account's default is auto. Sessions brought back after a
+  restart resume in auto mode too, including ones saved before this change.
+
+- Workbench's own pull requests merge themselves once the tests pass (label one `hold` to keep
+  it open), and `main` requires the tests check. This is the workbench repo's own setting; your
+  spaces' repos are unchanged.
+
+- Re-running `install.sh` (setup, `wb-update`) no longer fails to reload the grooming or snapshot
+  agent when one of them is mid-run: it waits for the old agent to be gone (up to 30 seconds)
+  before loading the new one, and says how to load it if it's still there.
+
+- `wb-open`'s bead goes only to the tab it opened. A tab you open meanwhile, or one resuming a
+  session after a restart, no longer takes the bead or lets it expire. When the new tab doesn't
+  start the session, `wb-open` says so, and tells you to run `launch <id>` there, instead of
+  reporting success.
+
 - The launcher's `✦ more…` screen is in plain words: New space, All open tabs, Clean up finished
   work, Check my setup, Update workbench and Sync the roadmap page, each saying what it does for
   you rather than which `wb-` command it runs. They run the same commands as before.
