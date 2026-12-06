@@ -10,6 +10,15 @@ What changed for you in each workbench release. Update with `wb-update`.
   claims a bead. A space can add its own check with `claim_check` in `spaces.toml`. `--force`
   starts anyway. A claim that fails now stops the session too, instead of only warning.
 
+- Re-running `install.sh` (setup, `wb-update`) no longer fails to reload the grooming or snapshot
+  agent when one of them is mid-run: it waits for the old agent to be gone (up to 30 seconds)
+  before loading the new one, and says how to load it if it's still there.
+
+- `wb-open`'s bead goes only to the tab it opened. A tab you open meanwhile, or one resuming a
+  session after a restart, no longer takes the bead or lets it expire. When the new tab doesn't
+  start the session, `wb-open` says so, and tells you to run `launch <id>` there, instead of
+  reporting success.
+
 - The launcher's `✦ more…` screen is in plain words: New space, All open tabs, Clean up finished
   work, Check my setup, Update workbench and Sync the roadmap page, each saying what it does for
   you rather than which `wb-` command it runs. They run the same commands as before.

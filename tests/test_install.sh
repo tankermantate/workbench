@@ -100,6 +100,25 @@ rm -f "$RL"
 WB_BIN_DIR="$T/bin" ZDOTDIR="$T/z" bash "$REPO/install.sh" --no-schedule >/dev/null 2>&1
 if [ ! -e "$RL" ]; then ok "save agent: --no-schedule skips it too"; else bad "save agent: --no-schedule wrote it"; fi
 
+# launchd's race: bootout returns while a running job is still exiting, and a bootstrap then fails
+# (5: Input/output error). A re-install waits for the agent to be gone. (fake-launchctl, not the real one)
+reinstall() {
+  WORKBENCH_DRY_RUN= WB_LAUNCHCTL="$REPO/tests/fake/fake-launchctl" FAKE_LAUNCHCTL_DIR="$T/lc" \
+    WB_BIN_DIR="$T/bin" ZDOTDIR="$T/z" bash "$REPO/install.sh" 2>&1
+}
+rm -rf "$T/lc"
+out="$(reinstall)"; rc=$?
+assert_eq "race: a first install loads both agents" "$rc" "0"
+assert_not_contains "race: ... with no bootstrap note" "$out" "bootstrap failed"
+out="$(FAKE_LAUNCHCTL_LINGER=3 reinstall)"
+assert_not_contains "race: a re-install while the jobs are still exiting waits, then loads" "$out" "bootstrap failed"
+assert_eq "race: ... the groom agent is loaded again" "$(cat "$T/lc/workbench.groom" 2>/dev/null)" "loaded"
+assert_eq "race: ... and the save agent" "$(cat "$T/lc/workbench.restore-save" 2>/dev/null)" "loaded"
+out="$(FAKE_LAUNCHCTL_LINGER=forever WB_BOOTOUT_POLLS=2 reinstall)"; rc=$?
+assert_eq "race: an agent that never goes doesn't fail the install" "$rc" "0"
+assert_contains "race: ... it says it's still loaded" "$out" "workbench.groom is still loaded"
+assert_contains "race: ... and how to load it" "$out" "launchctl bootstrap gui/$(id -u) $PL"
+
 assert_eq "example config parses" "$(WORKBENCH_CONFIG="$REPO/spaces.example.toml" "$REPO/bin/wb-spaces" >/dev/null 2>&1; echo $?)" "0"
 
 mkdir -p "$T/clean" && git -C "$T/clean" init -q && echo "plain" > "$T/clean/a.txt" && git -C "$T/clean" add a.txt

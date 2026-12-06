@@ -4,8 +4,13 @@
   wb-open <bead-id>   check the bead (an unknown or closed one refuses here, before any tab
                       opens), queue it and open a new Terminal tab; that tab's launcher claims
                       it and runs `launch <bead-id>`. The session you ask from is untouched.
-  wb-open claim       (the launcher, at a new tab's first prompt) take the oldest queued bead:
-                      prints its id; exit 1 when there is none
+  wb-open claim <tty> (the launcher, at a new tab's first prompt) take the bead queued for the
+                      tab on that tty: prints its id; exit 1 when there is none
+
+Each bead is queued for one tab: Terminal says which tty the tab it opened has, and only the tab on
+that tty takes it, so neither a tab opened meanwhile nor a wb-restore tab can take it or expire it.
+wb-open waits (WB_OPEN_WAIT, 10s) for the tab to take it; if it doesn't, wb-open takes it back and
+says so.
 
 A session runs it when you say "open <bead-id>"; `! wb-open <bead-id>` types it yourself. Not a
 link: inside a Claude Code session only http(s) links open on option-click (spike: wb-alz.2).
@@ -28,15 +33,24 @@ HERE = os.path.dirname(os.path.realpath(__file__))  # realpath: install.sh links
 OSASCRIPT = os.environ.get("WB_OSASCRIPT", "osascript")
 CLAIM_WINDOW = 60  # seconds: a tab that never came must not hand its bead to a later tab by surprise
 OPEN_TIMEOUT = 60  # the first run waits on macOS's permission dialogs
+PENDING_WAIT = 3  # seconds a new tab waits for a ticket still being addressed, maybe to it
+CONFIRM_WAIT = float(os.environ.get("WB_OPEN_WAIT") or 10)  # seconds wb-open waits for its tab to take the bead
 # Terminal has no scripting verb for a tab: activate it, wait until it is frontmost (the keystroke
-# goes to whatever is), then Cmd-T. With no window to add a tab to, a window is the best there is.
+# goes to whatever is), then Cmd-T, and answer with the new tab's tty, which its ticket is addressed
+# to. With no window to add a tab to, a window is the best there is.
 OPEN_SCRIPT = """on run argv
   tell application "Terminal"
     activate
     if (count of windows) is 0 then
-      do script ""
-      return "window"
+      set newTab to do script ""
+      repeat 30 times
+        set newTTY to tty of newTab
+        if newTTY is not "" then return "window " & newTTY
+        delay 0.1
+      end repeat
+      error "Terminal opened a window but it has no tty"
     end if
+    set oldTTY to tty of selected tab of front window
   end tell
   tell application "System Events"
     repeat 20 times
@@ -46,7 +60,14 @@ OPEN_SCRIPT = """on run argv
     if not (frontmost of process "Terminal") then error "Terminal didn't come to the front"
     keystroke "t" using command down
   end tell
-  return "tab"
+  tell application "Terminal"
+    repeat 30 times
+      set newTTY to tty of selected tab of front window
+      if newTTY is not oldTTY and newTTY is not "" then return "tab " & newTTY
+      delay 0.1
+    end repeat
+  end tell
+  error "Terminal didn't open a new tab"
 end run"""
 
 
@@ -98,73 +119,127 @@ def open_tab(bead):
         return 0
     q = queue_dir()
     os.makedirs(q, exist_ok=True)
-    ticket = os.path.join(q, f"{time.time_ns()}-{bead}.json")
-    with open(ticket + ".part", "w") as f:
-        json.dump({"bead": bead, "queued": time.time()}, f)
-    os.replace(ticket + ".part", ticket)
+    # Pending until Terminal says which tab it opened: no tab takes it, but a new tab waits a moment
+    # for it, in case it is the one this ticket will be addressed to.
+    stamp = time.time_ns()
+    pending = os.path.join(q, f"{stamp}.pending")
+    write_json(pending, {"bead": bead})
     try:
         p = subprocess.run([OSASCRIPT, "-e", OPEN_SCRIPT], capture_output=True, text=True, timeout=OPEN_TIMEOUT)
         err = p.stderr.strip() if p.returncode else None
     except (OSError, subprocess.SubprocessError) as e:
         err = str(e)
+    kind, _, tty = (p.stdout.strip() if err is None else "").partition(" ")
+    if err is None and (kind not in ("tab", "window") or not tty.startswith("/dev/")):
+        err = f"Terminal didn't say which tab it opened ({p.stdout.strip() or 'no answer'})"
     if err is not None:
-        try:
-            os.remove(ticket)  # no tab is coming for it
-        except OSError:
-            pass
+        remove(pending)  # no tab is coming for it
         if "-1743" in err or "Not authorized" in err:
             return fail("Terminal isn't allowed to control System Events. Allow it in System Settings > "
                         "Privacy & Security > Automation (Terminal > System Events), then run wb-open again.")
         if "1002" in err or "-25211" in err or "-1719" in err or "assistive" in err or "not allowed to send keystrokes" in err:
             return fail("Terminal isn't allowed to press Cmd-T for you. Turn Terminal on in System Settings > "
                         "Privacy & Security > Accessibility, then run wb-open again.")
-        return fail(f"couldn't open a new tab: {err}")
-    try:
-        os.utime(ticket)  # the claim window starts now, not before a permission dialog that took a while
-    except OSError:
-        pass  # a tab already took it
-    if p.stdout.strip() == "window":
-        print(f"no Terminal window was open, so a new window opens on {bead}.")
+        return fail(f"couldn't open a new tab: {err}; in a new tab, run: launch {bead}")
+    # Addressed to that tab alone: a tab the user opened meanwhile, or a wb-restore tab, never takes it.
+    # Written after any permission dialog, so the claim window starts now.
+    ticket = os.path.join(q, f"{stamp}-{os.path.basename(tty)}.json")
+    write_json(ticket, {"bead": bead, "tty": tty})
+    remove(pending)
+    deadline = time.time() + CONFIRM_WAIT
+    while os.path.exists(ticket) and time.time() < deadline:
+        time.sleep(0.1)
+    if take(ticket):  # still there: the tab never took it, and no later tab on that tty should
+        where = "window" if kind == "window" else "tab"
+        return fail(f"the new {where} didn't start a session on {bead} (its launcher didn't run?); "
+                    f"in it, run: launch {bead}")
+    if kind == "window":
+        print(f"no Terminal window was open, so a new window opened on {bead}.")
     else:
-        print(f"opening a new Terminal tab on {bead}; it starts the session there.")
+        print(f"opened a new Terminal tab on {bead}; the session starts there.")
     return 0
 
 
-def claim():
+def write_json(path, data):
+    with open(path + ".part", "w") as f:
+        json.dump(data, f)
+    os.replace(path + ".part", path)
+
+
+def remove(path):
+    try:
+        os.remove(path)
+    except OSError:
+        pass
+
+
+def take(path):
+    """The ticket's contents, having taken it off the queue; None when another tab took it first."""
+    mine = path + f".claimed-{os.getpid()}"
+    try:
+        os.rename(path, mine)  # atomic: of two takers, one wins
+    except OSError:
+        return None
+    try:
+        with open(mine) as f:
+            data = json.load(f)
+        return data if isinstance(data, dict) else {}
+    except (OSError, ValueError):
+        return {}
+    finally:
+        remove(mine)
+
+
+def claim(tty):
+    """The bead queued for the tab on this tty. A ticket for another tab is left alone; one still
+    pending (Terminal hasn't said which tab it opened) is waited for, briefly."""
     q = queue_dir()
-    for name in sorted(os.listdir(q)) if os.path.isdir(q) else []:
-        if not name.endswith(".json"):
-            continue
-        src = os.path.join(q, name)
-        mine = src + f".claimed-{os.getpid()}"
-        try:
-            stale = os.path.getmtime(src) < time.time() - CLAIM_WINDOW
-            os.rename(src, mine)  # atomic: of two tabs starting together, one wins
-        except OSError:
-            continue  # another tab took it
-        try:
-            with open(mine) as f:
-                bead = json.load(f).get("bead")
-        except (OSError, ValueError, AttributeError):
-            bead = None
-        finally:
+    if not tty.startswith("/dev/"):
+        return 1
+    deadline = time.time() + PENDING_WAIT
+    while True:
+        waiting = False
+        now = time.time()
+        for name in sorted(os.listdir(q)) if os.path.isdir(q) else []:
+            path = os.path.join(q, name)
             try:
-                os.remove(mine)
+                age = now - os.path.getmtime(path)
             except OSError:
-                pass
-        if stale or not isinstance(bead, str) or not bead:
-            continue
-        print(bead)
-        return 0
-    return 1
+                continue  # just taken
+            if name.endswith(".pending"):
+                if age > OPEN_TIMEOUT + 10:
+                    remove(path)  # its wb-open died
+                else:
+                    waiting = True
+                continue
+            if not name.endswith(".json"):
+                continue
+            if age > CLAIM_WINDOW:
+                # its tab never came; macOS reuses tty names, so a later tab must not take it
+                remove(path)
+                continue
+            if not name.endswith(f"-{os.path.basename(tty)}.json"):
+                continue  # another tab's
+            data = take(path)
+            if data is None:
+                continue
+            bead = data.get("bead")
+            if data.get("tty") == tty and isinstance(bead, str) and bead:
+                print(bead)
+                return 0
+        if not waiting or time.time() >= deadline:
+            return 1
+        time.sleep(0.1)
 
 
 def main(argv):
     if argv[:1] in (["-h"], ["--help"]):
         print(__doc__.strip())
         return 0
-    if argv == ["claim"]:
-        return claim()
+    if argv[:1] == ["claim"]:
+        if len(argv) != 2:
+            return fail("usage: wb-open claim <tty>", 2)
+        return claim(argv[1])
     if len(argv) != 1 or argv[0].startswith("-"):
         return fail("usage: wb-open <bead-id> (see wb-open --help)", 2)
     return open_tab(argv[0])
