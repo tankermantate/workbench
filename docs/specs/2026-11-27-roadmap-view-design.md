@@ -52,7 +52,7 @@ or write anything. Shared with someone as Viewer or Contributor, the page shows 
 - `url [URL]`: the page's link for this account, in `~/.config/workbench/roadmap.json`.
 - `page`: the page's source path.
 - `sync [SPACE]`: starts `claude` with `prompts/roadmap-sync.txt`, on SPACE's `claude_config`.
-  The launcher's `✦ more…` has it as `✦ sync roadmap page`.
+  The launcher's `✦ more…` has it as `Sync the roadmap page`.
 
 The session (the prompt): publish the page if there's none yet; list `edits` to a folder;
 `wb-roadmap apply`; delete applied edits, and mark the rest with `{status, reason}`; `wb-roadmap

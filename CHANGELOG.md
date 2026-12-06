@@ -9,6 +9,10 @@ What changed for you in each workbench release. Update with `wb-update`.
   start the session, `wb-open` says so, and tells you to run `launch <id>` there, instead of
   reporting success.
 
+- The launcher's `✦ more…` screen is in plain words: New space, All open tabs, Clean up finished
+  work, Check my setup, Update workbench and Sync the roadmap page, each saying what it does for
+  you rather than which `wb-` command it runs. They run the same commands as before.
+
 - When a session's bead closes, it shows what's ready next the same way every time: the ready
   beads in that bead's epic, then the rest of the space's, each with its full id. Say "open <id>"
   to start one in a new tab. Beads waiting on another are shown as waiting, never offered. Run

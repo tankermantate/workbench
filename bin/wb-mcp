@@ -226,7 +226,7 @@ def persona_config(acct, rows):
     if not hits:
         raise Refused("No Claude Code config in spaces.toml is signed in as the account Claude Desktop uses, "
                       "so a new space would land on another account and this chat couldn't see it. Make it "
-                      "from the terminal (the launcher's + new space), or give a space a claude_config "
+                      "from the terminal (the launcher's More › New space), or give a space a claude_config "
                       "signed in to this account first.")
     if len(hits) > 1:
         raise Refused("More than one Claude Code config in spaces.toml is signed in as this account, so "

@@ -43,9 +43,10 @@ you are working before deciding what to do in it.
 - A space with a working bead store shows counts. A project with no store, or one bd cannot read,
   is still listed, because "something new" works anywhere.
 - A space whose bd read fails or times out shows `(bd unavailable)` and stays selectable.
-- `✦ more…`, after the spaces, opens a submenu of workbench-wide commands (`+ new space`,
-  `✦ open tabs`, tidy, health check, update); esc or `← back` comes back here. It starts nothing
-  unless `+ new space` does, so it doesn't change the space-first order. `✦ open tabs` shows
+- `✦ more…`, after the spaces, opens a submenu of workbench-wide commands (`New space`,
+  `All open tabs`, clean up, check my setup, update, sync the roadmap page); esc or `← back` comes
+  back here. It starts nothing unless `New space` or the sync does, so it doesn't change the
+  space-first order. `All open tabs` shows
   `wb-tabs` and comes back to the submenu. Specs: `2026-11-05-tabs-view-design.md`,
   `2026-11-21-new-space-design.md` (which moved `✦ open tabs` there).
 
@@ -78,7 +79,7 @@ you are working before deciding what to do in it.
   sections read *to decide*, *start here*, *this week* (`wave:1`), *up next* (`wave:2`),
   *everything else* and *someday* (`icebox`), each with its count. A row is its mark, its title
   (cut to 50 with `…` where epics need a column after it), its epic, dim, then its tags, dim: no
-  short id (the preview leads with it, and search still finds it) and no `P<n>`; priority is the
+  short id (the preview leads with it, and a search shows it) and no `P<n>`; priority is the
   order, except P0, which says `urgent`. **Each bead shows once:** the flagged and the picks are
   left out of the sections after them. The open count and the 30-day flow are the list's first
   line, which fzf holds as its header (`--header-lines=1`, re-read on every reload); the keys and
@@ -94,7 +95,11 @@ you are working before deciding what to do in it.
   the start of a word ("fab": "fabric"). A count line comes first, then the beads matching every
   word, then (below a divider) those matching some. Within each, beads with more of the words in
   the title come first, then the order above. Matched words are highlighted in the list and the
-  preview. wb-ui does the matching (`lib/wb_search.py`, shared with the preview), because fzf can
+  preview. While searching (since 2026-12-06, wb-bui) every row leads with its short id, dim and
+  in a column, so a match on the id shows why. A query that is a bead's id, full (`wb-alz.6`, as
+  `wb-next` prints it) or short (`alz.6`), shows just that bead, its id highlighted: as words it
+  would be the space's prefix and a digit, which half the backlog matches. Words never match the
+  full id, for the same reason. wb-ui does the matching (`lib/wb_search.py`, shared with the preview), because fzf can
   only search what it shows. The space screen uses fzf's exact, case-insensitive match.
 - **The preview pane** shows the highlighted bead's description, its parent epic and its labels,
   then (added 2026-11-17) `blocked by:` with each open blocker (id, title, status) and `blocks:`
