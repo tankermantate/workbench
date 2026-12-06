@@ -27,6 +27,8 @@ cat > "$A/.beads/fake.json" <<EOF
  {"id":"acme-b5","title":"Claimed by hand","issue_type":"task","status":"in_progress"},
  {"id":"acme-b6","title":"Space check","issue_type":"task","status":"open"},
  {"id":"acme-b8","title":"Gh down","issue_type":"task","status":"open"},
+ {"id":"acme-b9","title":"No gh","issue_type":"task","status":"open"},
+ {"id":"acme-b10","title":"Logged out","issue_type":"task","status":"open"},
  {"id":"acme-b7","title":"Forced","issue_type":"task","status":"in_progress","metadata":{"wb_worktree":"$T/elsewhere"}}]
 EOF
 git -C "$A" add app .beads; git -C "$A" commit -q -m app; git -C "$A" push -q
@@ -292,6 +294,13 @@ assert_eq "PR for a child, or this branch's own: starts" "$rc" "0"
 out="$(WB_PR_CHECK=1 FAKE_GH_PR_RC=1 "$NS" acme-b8 --space acme --no-launch 2>&1)"; rc=$?
 assert_eq "gh can't list PRs: exit 1" "$rc" "1"
 assert_contains "gh can't list PRs: says how to override" "$out" "--force"
+# gh missing or logged out: README lists gh as optional, so the check is skipped with a note
+out="$(WB_PR_CHECK=1 WB_GH=/nonexistent/gh "$NS" acme-b9 --space acme --no-launch 2>&1)"; rc=$?
+assert_eq "gh missing: PR check skipped, starts" "$rc" "0"
+assert_contains "gh missing: says the PR check was skipped" "$out" "open pull requests weren't checked"
+out="$(WB_PR_CHECK=1 FAKE_GH_AUTH_RC=1 FAKE_GH_PRS="[{\"title\":\"acme-b10\",\"headRefName\":\"x\",\"url\":\"u\"}]" "$NS" acme-b10 --space acme --no-launch 2>&1)"; rc=$?
+assert_eq "gh logged out: PR check skipped, starts" "$rc" "0"
+assert_contains "gh logged out: says so" "$out" "open pull requests weren't checked"
 : > "$FAKE_GH_LOG"
 "$NS" acme-b8 --space acme --no-launch >/dev/null 2>&1
 assert_not_contains "PR check: off for an origin that isn't GitHub" "$(cat "$FAKE_GH_LOG")" "pr list"

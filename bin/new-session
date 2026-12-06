@@ -140,7 +140,8 @@ elif [ -n "$BEAD" ]; then
     fi
   fi
   # 2. An open pull request naming it, other than this branch's own. Only for a GitHub origin
-  #    (WB_PR_CHECK=1 forces it, 0 skips it); one that can't be listed is a refusal.
+  #    (WB_PR_CHECK=1 forces it, 0 skips it). gh is optional, so without it, or logged out,
+  #    the check is skipped with a note; a logged-in gh that can't list them is a refusal.
   case "${WB_PR_CHECK:-}" in
     1) pr_check=1 ;;
     0) pr_check=0 ;;
@@ -149,6 +150,11 @@ elif [ -n "$BEAD" ]; then
          *) pr_check=0 ;;
        esac ;;
   esac
+  if [ "$pr_check" = 1 ] && ! { command -v "${WB_GH:-gh}" >/dev/null 2>&1 \
+       && ws_timeout "${WB_GH_TIMEOUT:-20}" "${WB_GH:-gh}" auth status </dev/null >/dev/null 2>&1; }; then
+    echo "  note: gh is missing or not logged in, so open pull requests weren't checked for $BEAD." >&2
+    pr_check=0
+  fi
   if [ "$pr_check" = 1 ]; then
     if ! prs=$(cd "$REPO" && ws_timeout "${WB_GH_TIMEOUT:-20}" "${WB_GH:-gh}" pr list --state open --limit 500 \
                  --json number,title,body,headRefName,url </dev/null 2>/dev/null) \
@@ -162,7 +168,7 @@ for p in json.loads(sys.stdin.read() or "[]"):
         print(p.get("url") or "#%s" % p.get("number"))
 ' "$BEAD" "$BRANCH"); then
       held "or maybe not: couldn't list the open pull requests (gh pr list failed or was slow)," \
-           "so a cloud run's claim can't be ruled out."
+           "so a cloud run's claim can't be ruled out. (WB_PR_CHECK=0 skips this check.)"
     fi
     if [ -n "$named" ]; then
       held "an open pull request names it: $(printf '%s' "$named" | tr '\n' ' ')" \

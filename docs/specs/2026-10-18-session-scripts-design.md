@@ -78,7 +78,9 @@ listing the space keys.
      only notes it;
    - an open pull request names the bead id (not a child `<id>.N` or a longer id) in its title or
      body, other than one on this branch. Only for a GitHub origin (`WB_PR_CHECK=1` forces it, `0`
-     skips it); when `gh pr list` fails or takes over 20 s (`WB_GH_TIMEOUT`) it refuses too;
+     skips it). `gh` is optional: when it is missing or `gh auth status` fails, the check is
+     skipped with a note. A logged-in `gh` whose `gh pr list` fails or takes over 20 s
+     (`WB_GH_TIMEOUT`) refuses too;
    - the space's `claim_check` hook (below) exits non-zero.
 4. **Create** the worktree on the new branch.
 5. **Beads link.** If the space has a bead store (the nearest `.beads` from `root` up to the repo
