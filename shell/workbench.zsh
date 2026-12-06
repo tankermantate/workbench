@@ -46,7 +46,9 @@ _wb_claude() {
   cmd+=(claude)
   # Without the hooks the session still starts; it just won't know its bead.
   js=$($WORKBENCH_HOME/bin/wb-session-hook settings-file 2>/dev/null) && cmd+=(--settings $js)
-  [[ $s[10] == 1 ]] || cmd+=(--dangerously-skip-permissions)
+  # auto mode: routine actions run unprompted, risky ones (deploys, force pushes, sends) are still
+  # stopped. A safe space asks for every action, whatever the account's default mode.
+  if [[ $s[10] == 1 ]]; then cmd+=(--permission-mode manual); else cmd+=(--permission-mode auto); fi
   if [[ $1 == continue ]]; then cmd+=(--continue); else cmd+=($2); fi
   # Terminal learns the folder from a precmd hook, which won't run again until
   # Claude exits. Tell it now, so Cmd-T opens a tab here and not in ~.
