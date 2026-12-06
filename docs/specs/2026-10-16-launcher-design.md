@@ -99,7 +99,10 @@ you are working before deciding what to do in it.
   in a column, so a match on the id shows why. A query that is a bead's id, full (`wb-alz.6`, as
   `wb-next` prints it) or short (`alz.6`), shows just that bead, its id highlighted: as words it
   would be the space's prefix and a digit, which half the backlog matches. Words never match the
-  full id, for the same reason. wb-ui does the matching (`lib/wb_search.py`, shared with the preview), because fzf can
+  full id, for the same reason. A short id that is also one word (`fix`, or an epic's `kvx`;
+  since 2026-12-06, wb-50p) leads with that bead, then, below a divider, the other beads it
+  matches (the word in their text, the epic's children by their ids): typing it hides none of
+  them. The preview of a bead found by its id highlights the id, not the query's pieces. wb-ui does the matching (`lib/wb_search.py`, shared with the preview), because fzf can
   only search what it shows. The space screen uses fzf's exact, case-insensitive match.
 - **The preview pane** shows the highlighted bead's description, its parent epic and its labels,
   then (added 2026-11-17) `blocked by:` with each open blocker (id, title, status) and `blocks:`
@@ -345,7 +348,8 @@ To start one in a new tab, say "open <id>" (that runs wb-open <id>).
 ```
 
 Ready means open, not an epic, not in the icebox, not deferred (by status or a defer date still
-ahead) and no blocker still open anywhere in the store. Waiting beads are shown only in the epic,
+ahead) and no blocker still open anywhere in the store: one definition (`wb_session.ready`), which
+the session hook's close-out list uses too, so the two never disagree. Waiting beads are shown only in the epic,
 and never offered to open. Order is the work screen's: NOW, NEXT, the rest, priority within. Every
 row has the full id, because `wb-open` takes nothing shorter. Without an id it reads the session's
 bead (`CLAUDE_CODE_SESSION_ID`, as `wb-focus` does), else `WB_BEAD`, else shows only the space. It

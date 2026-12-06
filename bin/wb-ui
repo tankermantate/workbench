@@ -30,7 +30,8 @@ spaces.tsv (wb-spaces output).
                                with any QUERY word (lib/wb_search.py) in short
                                id, title or description: a count, then beads with every
                                word, then beads with some; a QUERY that is a bead's
-                               full or short id is just that bead. fzf runs it on each
+                               full or short id is that bead, then (when the id is also
+                               a word, "fix") the beads with the word. fzf runs it on each
                                keystroke, so it never calls bd
 """
 import json
@@ -376,27 +377,41 @@ def print_matches(tmp, rows, query, pats, layout):
     """A count, then beads matching every word, then beads matching some,
     with the matched words highlighted. Within each, beads with more words in
     the title come first (a highlighted row shows why it's there), then
-    backlog order. A query that is a bead's id, full or short, is just that bead."""
-    q = query.strip().lower()
-    exact = [r for r in rows if q in (r[0].lower(), r[1].lower())]
-    if exact:  # as words, "wb-alz.6" is wb, alz and 6: every bead's prefix and a digit
+    backlog order. A query that is a bead's id, full or short, is that bead
+    first: just that bead, unless the query is also a word ("fix"), when the
+    other beads it matches follow (the word in their text, an epic's children
+    by their ids), so typing it hides none of them."""
+    exact = [r for r in rows if wb_search.is_id(query, r[0])]
+    word = wb_search.is_word(query)
+    if exact and not word:  # as words, "wb-alz.6" is wb, alz and 6: every bead's prefix and a digit
         print(f"msg\t\t-\t{len(exact)} match\t")
         for r in exact:
-            print_row(r, (), layout, id_pats=[re.compile(re.escape(r[1]))])
+            print_row(r, (), layout, id_pats=[re.compile(re.escape(r[1]), re.I)])
         return
     try:
         with open(os.path.join(tmp, "snapshot.json")) as f:
             beads = json.load(f)
     except (OSError, ValueError):
         beads = {}
+    shown = {r[0] for r in exact}
     every, some = [], []
     for r in rows:
+        if r[0] in shown:
+            continue
         # the short id, not the full one: every id shares the space's prefix ("acme-")
         flag = f"attention {r[11].split(' ', 1)[1]}" if r[11] != "-" else ""  # the spec's "in the search (attention)"
         n = wb_search.hits(pats, f"{r[1]}\n{r[5]}\n{r[8]}\n{(beads.get(r[0]) or {}).get('description') or ''}\n{flag}")
         if n:
             (every if n == len(pats) else some).append(r)
-    if not every and not some:
+    if exact:
+        # a one-word query: every match is an all-words match
+        print(f"msg\t\t-\t{len(exact)} id match · {len(every)} more\t" if every
+              else f"msg\t\t-\t{len(exact)} match\t")
+        for r in exact:
+            print_row(r, pats, layout, id_pats=[re.compile(re.escape(r[1]), re.I)])
+        if every:
+            print(f"sep\t\t-\t── more matching {query.strip()} ──\t")
+    elif not every and not some:
         print("msg\t\t-\t(no tasks match)\t")
     elif len(pats) == 1:
         print(f"msg\t\t-\t{len(every)} match\t")

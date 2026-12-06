@@ -289,6 +289,37 @@ assert_contains "worktree close-out: Claude runs wb-next for the ready beads" "$
 out="$(setstatus acme-e3 in_progress; BEADS_ACTOR=Me WB_WORKTREE="$T/wt" ptu w1 'bd update acme-e3 --claim')"
 assert_contains "worktree: claiming the epic's next bead still recommends fresh" "$(printf '%s' "$out" | pctx)" "starting fresh is recommended"
 
+# one meaning of ready (wb-alz.6): the hook's "next here" is wb-next's ready, so the two lists
+# agree: a blocker outside the epic counts only while it is open, and a bead deferred to later
+# is not offered
+python3 - "$S/.beads/fake.json" <<'PY'
+import json, sys
+d = json.load(open(sys.argv[1]))
+dep = lambda i, on: [{"issue_id": i, "depends_on_id": on, "type": "blocks"}]
+d += [{"id": "acme-ep5", "title": "Fifth epic", "status": "open", "issue_type": "epic"},
+      {"id": "acme-old", "title": "Long done", "status": "closed"},
+      {"id": "acme-r1", "title": "Mine", "parent": "acme-ep5", "status": "closed"},
+      {"id": "acme-r2", "title": "Put off to later", "parent": "acme-ep5", "status": "open",
+       "defer_until": "2999-01-01T00:00:00Z"},
+      {"id": "acme-r3", "title": "Waits on outside work", "parent": "acme-ep5", "status": "open",
+       "dependencies": dep("acme-r3", "acme-zz")},
+      {"id": "acme-r4", "title": "Its outside blocker is closed", "parent": "acme-ep5", "status": "open",
+       "dependencies": dep("acme-r4", "acme-old")}]
+json.dump(d, open(sys.argv[1], "w"))
+PY
+printf '%s' '{"bead":"acme-r1","title":"Mine","root":"'"$S"'","since":"x","done":false,"named":null}' > "$WB_STATE_DIR/sessions/r1.json"
+out="$(ptu r1 'bd close acme-r1')"; m="$(printf '%s' "$out" | msg)"; c="$(printf '%s' "$out" | pctx)"
+assert_eq "next here is wb-next's ready: a closed outside blocker no longer blocks, a deferred bead waits" "$m" \
+"✓ r1 closed · this session is done
+  Fifth epic: 1 of 4 done
+  next here:  r4  P-  Its outside blocker is closed"
+assert_eq "... and wb-next offers the same beads from the epic" \
+  "$(WB_SPACE_ROOT="$S" "$REPO/bin/wb-next" acme-r1 | sed -n '2p')" "  acme-r4  P-  Its outside blocker is closed"
+# which way a pick goes, said plainly: "open <id>" is a new tab; carrying on here is wb-focus
+assert_contains "non-worktree close-out: open <id> means a new tab" "$c" '"open <id>" starts that bead in a new tab'
+assert_contains "non-worktree close-out: carrying on here means wb-focus" "$c" "to carry on with one in this session"
+assert_contains "... by claiming it and wb-focus" "$c" "bin/wb-focus <id>"
+
 printf '%s' '{"bead":"acme-s1","title":"Last one standing","root":"'"$S"'","since":"x","done":false,"named":null}' > "$WB_STATE_DIR/sessions/e2.json"
 setstatus acme-s1 closed
 out="$(ptu e2 'bd close acme-s1')"
