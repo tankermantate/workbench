@@ -348,7 +348,8 @@ To start one in a new tab, say "open <id>" (that runs wb-open <id>).
 ```
 
 Ready means open, not an epic, not in the icebox, not deferred (by status or a defer date still
-ahead) and no blocker still open anywhere in the store. Waiting beads are shown only in the epic,
+ahead) and no blocker still open anywhere in the store: one definition (`wb_session.ready`), which
+the session hook's close-out list uses too, so the two never disagree. Waiting beads are shown only in the epic,
 and never offered to open. Order is the work screen's: NOW, NEXT, the rest, priority within. Every
 row has the full id, because `wb-open` takes nothing shorter. Without an id it reads the session's
 bead (`CLAUDE_CODE_SESSION_ID`, as `wb-focus` does), else `WB_BEAD`, else shows only the space. It

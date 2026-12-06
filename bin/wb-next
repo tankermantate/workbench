@@ -10,15 +10,15 @@ else WB_BEAD; without either, only the space's ready beads. The space is the ses
 else WB_SPACE_ROOT, else the current folder.
 
 Ready: open, not an epic, not in the icebox, not deferred, and no blocker still open anywhere in
-the store. A waiting bead is never offered to open. Saying "open <id>" to a session runs
-wb-open <id>: a new Terminal tab already in a session on it. Ids, not links: inside Claude Code
-only http(s) links open on option-click (spike: wb-alz.2).
+the store (wb_session.ready, which the session hook's close-out shares). A waiting bead is never
+offered to open. Saying "open <id>" to a session runs wb-open <id>: a new Terminal tab already
+in a session on it. Ids, not links: inside Claude Code only http(s) links open on option-click
+(spike: wb-alz.2).
 
 One `bd list --all`, never `bd show`: wb-next runs right after a close, and bd show moves
 .beads/last-touched, the target of the next bare `bd close`.
 Spec: docs/specs/2026-10-16-launcher-design.md ("What's next: wb-next")
 """
-import datetime
 import os
 import sys
 
@@ -26,46 +26,12 @@ sys.path.insert(0, os.path.join(os.path.dirname(os.path.realpath(__file__)), "..
 import wb_session as ws  # noqa: E402  (lives in lib/; realpath, since install.sh links bin/ elsewhere)
 
 SPACE_MAX = 5  # enough to choose from; `bd ready` lists the rest
-LIST_TIMEOUT = max(ws.READ_TIMEOUT, 20)  # a whole store, closed beads too: a big one takes a few seconds
 OPEN_HINT = 'To start one in a new tab, say "open <id>" (that runs wb-open <id>).'
 
 
 def fail(message, rc=1):
     print(f"wb-next: {message}", file=sys.stderr)
     return rc
-
-
-def deferred(b):
-    """Put off: status deferred, or a defer date still ahead (bd ready leaves both out)."""
-    if b.get("status") == "deferred":
-        return True
-    when = b.get("defer_until")
-    if not when:
-        return False
-    try:
-        t = datetime.datetime.fromisoformat(str(when).replace("Z", "+00:00"))
-    except ValueError:
-        return False
-    if t.tzinfo is None:
-        t = t.replace(tzinfo=datetime.timezone.utc)
-    return t > datetime.datetime.now(datetime.timezone.utc)
-
-
-def waits_on(b, beads):
-    """b's blockers still open, across the whole store. One bd doesn't list is gone: not blocking."""
-    return [d.get("depends_on_id") for d in b.get("dependencies") or []
-            if isinstance(d, dict) and d.get("type") == "blocks"
-            and d.get("depends_on_id") in beads and beads[d["depends_on_id"]].get("status") != "closed"]
-
-
-def candidate(b):
-    """Work someone could pick up, blocked or not."""
-    return (b.get("status") in ("open", "blocked") and b.get("issue_type") != "epic"
-            and "icebox" not in (b.get("labels") or []) and not deferred(b))
-
-
-def ready(b, beads):
-    return candidate(b) and b.get("status") == "open" and not waits_on(b, beads)
 
 
 def row(b):
@@ -82,7 +48,7 @@ def session_bead():
 
 
 def readout(bead_id, root):
-    beads = ws.all_beads(root, LIST_TIMEOUT)
+    beads = ws.all_beads(root, ws.LIST_TIMEOUT)
     if beads is None:
         return fail(f"couldn't read the beads (bd list in {root}).")
     if bead_id and bead_id not in beads:
@@ -99,8 +65,8 @@ def readout(bead_id, root):
         others = [k for k in kids if k["id"] != bead_id]  # an open bead is not its own next
         name = (epic.get("title") or "").removeprefix("Epic: ").removeprefix("epic: ") or eid
         head = f"Next in epic {eid}: {name} ({done} of {len(kids)} done)"
-        pick = ws.ordered([k for k in others if ready(k, beads)])
-        waiting = ws.ordered([k for k in others if candidate(k) and not ready(k, beads)])
+        pick = ws.ordered([k for k in others if ws.ready(k, beads)])
+        waiting = ws.ordered([k for k in others if ws.candidate(k) and not ws.ready(k, beads)])
         elsewhere = [k for k in others if k.get("status") == "in_progress"]
         if done == len(kids):
             lines.append(head + f": the epic looks finished; close it with bd close {eid}")
@@ -108,14 +74,14 @@ def readout(bead_id, root):
             lines.append(head)
             lines += ["  " + row(k) for k in pick]
             for k in waiting:
-                on = ", ".join(waits_on(k, beads)) or "status blocked"
+                on = ", ".join(ws.waits_on(k, beads)) or "status blocked"
                 lines.append(f"  waiting:   {row(k)} (on {on})")
             for k in elsewhere:
                 lines.append(f"  in another session:  {k['id']}  {k.get('title') or ''}")
             if not pick:
                 lines.append("  nothing ready here: the rest is waiting, shelved or in another session")
             offered |= bool(pick)
-    rest = ws.ordered([b for b in beads.values() if b["id"] not in taken and ready(b, beads)])
+    rest = ws.ordered([b for b in beads.values() if b["id"] not in taken and ws.ready(b, beads)])
     if rest:
         lines.append("Ready elsewhere in this space:" if epic else "Ready in this space:")
         lines += ["  " + row(b) for b in rest[:SPACE_MAX]]
