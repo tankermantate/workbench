@@ -3,9 +3,19 @@ name: automerge
 # A pull request from this repo merges itself once the required `tests` check passes (wb-aw5).
 # This only turns on GitHub's auto-merge; GitHub merges when main's ruleset is satisfied, and
 # never past a red or pending check. Label a pull request `hold` to keep it open.
+#
+# The sweep (wb-8qd) runs from main: it turns auto-merge on for pull requests that never got it
+# (one opened before this workflow existed never runs its pull_request jobs) and labels the ones
+# that conflict with main, which auto-merge otherwise waits on forever. It runs on a schedule as
+# well as on push, because a merge made by auto-merge starts no workflow of its own.
 on:
   pull_request:
     types: [opened, reopened, ready_for_review, synchronize, labeled, unlabeled]
+  push:
+    branches: [main]
+  schedule:
+    - cron: "*/15 * * * *"
+  workflow_dispatch:
 
 permissions:
   contents: write
@@ -15,6 +25,7 @@ jobs:
   enable:
     # forks never: their pull requests get no write token, and stay the owner's to merge
     if: >-
+      github.event_name == 'pull_request' &&
       github.event.pull_request.head.repo.full_name == github.repository &&
       !github.event.pull_request.draft &&
       !contains(github.event.pull_request.labels.*.name, 'hold')
@@ -28,6 +39,7 @@ jobs:
 
   hold:
     if: >-
+      github.event_name == 'pull_request' &&
       github.event.pull_request.head.repo.full_name == github.repository &&
       contains(github.event.pull_request.labels.*.name, 'hold')
     runs-on: ubuntu-latest
@@ -36,4 +48,14 @@ jobs:
         env:
           GH_TOKEN: ${{ github.token }}
           PR: ${{ github.event.pull_request.number }}
+          REPO: ${{ github.repository }}
+
+  sweep:
+    if: github.event_name != 'pull_request'
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - run: scripts/automerge-sweep --repo "$REPO"
+        env:
+          GH_TOKEN: ${{ github.token }}
           REPO: ${{ github.repository }}

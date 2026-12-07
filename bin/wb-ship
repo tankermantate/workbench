@@ -24,7 +24,8 @@ Where the repo's default branch has .workbench/review.toml (lib/wb_review.py has
     review decides nothing.
 
 Exit: 0 green (reported), merged, or nothing to ship · 1 refused, red, or a failed gate · 2 usage
-· 11 checks or the review still running: run wb-ship again.
+· 11 checks or the review still running: run wb-ship again
+· 12 the branch conflicts with the default branch: merge it in and run wb-ship again.
 
 The space's gh_account is switched to first, as new-session does. Its bead (the one linked to
 the worktree) gets a note when the pull request opens, and once when wb-ship finds it merged.
@@ -276,6 +277,26 @@ def wait_for_checks(top, number, head, deadline):
         time.sleep(max(0.0, min(interval, deadline - now)))
 
 
+def conflicts(top, base):
+    """Files the branch conflicts in with origin/<base>, [] when it merges cleanly, None when git
+    can't say. GitHub runs no checks on a conflicting pull request, and its auto-merge waits on
+    one forever without a word, so this is said before anything is pushed."""
+    rc, out, _ = git("merge-tree", "--write-tree", "--name-only", "HEAD", f"origin/{base}", cwd=top)
+    if rc == 0:
+        return []
+    if rc != 1:
+        return None
+    lines = out.splitlines()[1:]  # the tree, then the conflicted files, then a blank line
+    return lines[:lines.index("")] if "" in lines else lines
+
+
+def conflict_fix(base, files=None):
+    where = f" in {', '.join(files)}" if files else ""
+    return (f"conflicts with {base}{where}, so GitHub won't run its checks or merge it. Merge it in "
+            f"(git merge origin/{base}; never rebase or force-push what's pushed), resolve, run the tests, "
+            "commit, and run wb-ship again.")
+
+
 def merger(pr):
     """Who GitHub says merged it: a login, or None."""
     by = pr.get("mergedBy") if isinstance(pr, dict) else None
@@ -285,25 +306,34 @@ def merger(pr):
 
 def report(top, number):
     """What GitHub says of the pull request, as it says it: wb-ship doesn't read the repo's tiers,
-    it shows them. Returns (merged?, who merged it)."""
+    it shows them. Returns (merged?, who merged it, conflicting?)."""
     rc, out, _ = gh("pr", "view", str(number), "--json",
-                    "state,mergedBy,labels,reviewDecision,autoMergeRequest,url", cwd=top)
+                    "state,mergedBy,labels,reviewDecision,autoMergeRequest,mergeable,mergeStateStatus,url",
+                    cwd=top)
     try:
         view = json.loads(out) if not rc else None
     except ValueError:
         view = None
     if not isinstance(view, dict):
         print(f"  (couldn't read PR #{number}'s labels or review state from GitHub)")
-        return False, None
+        return False, None, False
     labels = [str(l.get("name")) for l in view.get("labels") or [] if isinstance(l, dict) and l.get("name")]
     if labels:
         print(f"  labels: {', '.join(labels)}")
     if view.get("reviewDecision"):
         print(f"  review decision: {view['reviewDecision']}")
+    merged = view.get("state") == "MERGED"
     auto = view.get("autoMergeRequest")
     if isinstance(auto, dict):
         print(f"  auto-merge: on ({str(auto.get('mergeMethod') or '').lower() or 'the repo default'})")
-    return view.get("state") == "MERGED", merger(view)
+    elif not merged and "autoMergeRequest" in view:
+        print("  auto-merge: off, so nothing merges it on its own")
+    dirty = not merged and (view.get("mergeable") == "CONFLICTING" or view.get("mergeStateStatus") == "DIRTY")
+    if not merged and not dirty and view.get("mergeStateStatus") in ("BLOCKED", "BEHIND", "UNSTABLE"):
+        print(f"  GitHub says it's {view['mergeStateStatus'].lower()}: a required check, review or rule"
+              " isn't met yet" if view["mergeStateStatus"] == "BLOCKED" else
+              f"  GitHub says it's {view['mergeStateStatus'].lower()}")
+    return merged, merger(view), dirty
 
 
 def ship(target, wait):
@@ -360,6 +390,10 @@ def ship(target, wait):
         print(f"✓ already merged by PR #{done['number']}{f' ({by})' if by else ''}. " + leaving(top))
         return 0
 
+    clash = conflicts(top, base)
+    if clash:
+        raise Stop(f"{branch} {conflict_fix(base, clash)} Nothing was pushed.", code=12)
+
     # Where the risk is: the default branch's review.toml, so a branch can't loosen its own rules.
     rules, rules_why = wb_review.load(top, base)
     if rules_why:
@@ -415,7 +449,11 @@ def ship(target, wait):
     if rules and not review_step(top, main, number, head, reviewer, started, deadline):
         print(f"The AI review of PR #{number} is still running; run wb-ship again to keep waiting.")
         return 11
-    merged, by = report(top, number)
+    merged, by, dirty = report(top, number)
+    if dirty:
+        # main moved after the push; GitHub's auto-merge would wait on it forever
+        print(f"wb-ship: PR #{number} {conflict_fix(base)}", file=sys.stderr)
+        return 12
     if space and space["before_end"] and not merged:
         # end-session skips before_end once the branch is merged, so it no longer guards a merge
         print("  warning: this space's before_end runs at end-session only, which skips it once the branch "
