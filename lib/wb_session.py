@@ -374,8 +374,8 @@ def invokes(cmd, names):
 
 
 def parse(cmd):
-    """[("claim", ids) | ("close", ids) | ("create-claim", [])] for each bd
-    command in a Bash command line that claims, closes or creates-and-claims."""
+    """[("claim", ids) | ("close", ids) | ("reopen", ids) | ("create-claim", [])] for each bd
+    command in a Bash command line that claims, closes, reopens or creates-and-claims."""
     found = []
     for seg in _segments(cmd or ""):
         while seg and re.fullmatch(r"\w+=.*", seg[0]):  # FOO=1 bd …
@@ -393,8 +393,8 @@ def parse(cmd):
             a in ("--status", "-s") and b == "in_progress" for a, b in zip(flags, flags[1:]))
         if verb == "update" and ids and claims:
             found.append(("claim", ids))
-        elif verb == "close" and ids:
-            found.append(("close", ids))
+        elif verb in ("close", "reopen") and ids:
+            found.append((verb, ids))
         elif verb == "create" and "--claim" in flags:
             found.append(("create-claim", []))
     return found

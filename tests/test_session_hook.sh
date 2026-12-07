@@ -44,6 +44,7 @@ assert_eq "parse: cd && two ids, --status=" "$(parse 'cd /r && bd update acme-x1
 assert_eq "parse: -s in_progress" "$(parse 'bd update acme-x1y -s in_progress')" "[('claim', ['acme-x1y'])]"
 assert_eq "parse: --status in_progress" "$(parse 'bd update acme-x1y --status in_progress --notes x')" "[('claim', ['acme-x1y'])]"
 assert_eq "parse: close" "$(parse 'bd close acme-x1y --reason "done"')" "[('close', ['acme-x1y'])]"
+assert_eq "parse: reopen" "$(parse 'bd reopen acme-x1y --reason "PR still open"')" "[('reopen', ['acme-x1y'])]"
 assert_eq "parse: create --claim" "$(parse 'bd create --title t --claim')" "[('create-claim', [])]"
 assert_eq "parse: a path to bd" "$(parse '/opt/bin/bd close acme-x1y')" "[('close', ['acme-x1y'])]"
 assert_eq "parse: update without a claim" "$(parse 'bd update acme-x1y --notes x')" "[]"
@@ -186,6 +187,21 @@ assert_contains "close: the launcher ends the worktree at /exit" "$(printf '%s' 
 assert_not_contains "close: Claude never runs end-session (it would remove its own folder)" "$(printf '%s' "$out" | pctx)" "end-session"
 assert_contains "close: marks done" "$(binding p1)" '"done": true'
 assert_contains "close: Claude runs wb-next and shows its readout" "$(printf '%s' "$out" | pctx)" "bin/wb-next acme-x1y"
+# a worktree bead closed before its pull request merged is reopened, then closed again
+setstatus acme-x1y closed
+assert_eq "reopen refused: silent" "$(ptu p1 'bd reopen acme-x1y')" ""
+assert_contains "reopen refused: still done" "$(binding p1)" '"done": true'
+setstatus acme-x1y open
+out="$(ptu p1 'bd reopen acme-x1y')"
+assert_contains "reopen: notice" "$(printf '%s' "$out" | msg)" "x1y reopened"
+assert_contains "reopen: not done" "$(binding p1)" '"done": false'
+setstatus acme-x1y closed
+out="$(ptu p1 'bd close acme-x1y --reason "merged"')"
+assert_eq "re-close: notice" "$(printf '%s' "$out" | msg)" "✓ x1y closed · this session is done"
+assert_contains "re-close: close-out again" "$(printf '%s' "$out" | pctx)" "bin/wb-next acme-x1y"
+assert_contains "re-close: done" "$(binding p1)" '"done": true'
+setstatus acme-x1y open
+assert_eq "reopen of another bead: silent" "$(ptu p3 'bd reopen acme-x1y')" ""
 setstatus acme-x1y in_progress
 assert_eq "close of another bead: silent" "$(ptu p3 'bd close acme-x1y')" ""
 out="$(ptu p1 'bd update acme-q9z --claim')"
