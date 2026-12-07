@@ -31,6 +31,12 @@ cat > "$A/.beads/fake.json" <<EOF
  {"id":"acme-b10","title":"Logged out","issue_type":"task","status":"open"},
  {"id":"acme-b11","title":"Resumed in its PR","issue_type":"task","status":"open"},
  {"id":"acme-b12","title":"Two PR worktrees","issue_type":"task","status":"open"},
+ {"id":"acme-b13","title":"Mentioned by another PR","issue_type":"task","status":"open"},
+ {"id":"acme-b14","title":"Its PR worktree is taken","issue_type":"task","status":"open"},
+ {"id":"acme-b15","title":"Holds that worktree","issue_type":"task","status":"in_progress","metadata":{"wb_worktree":"$T/pr-wt3"}},
+ {"id":"acme-b16","title":"Opened again after a resume","issue_type":"task","status":"in_progress","metadata":{"wb_worktree":"$T/pr-wt4"}},
+ {"id":"acme-b17","title":"From a fork","issue_type":"task","status":"open"},
+ {"id":"acme-b18","title":"On the main checkout","issue_type":"task","status":"open"},
  {"id":"acme-b7","title":"Forced","issue_type":"task","status":"in_progress","metadata":{"wb_worktree":"$T/elsewhere"}}]
 EOF
 git -C "$A" add app .beads; git -C "$A" commit -q -m app; git -C "$A" push -q
@@ -357,6 +363,77 @@ out="$(WB_PR_CHECK=1 FAKE_GH_PRS="$PR12" "$NS" acme-b12 --space acme --no-launch
 assert_eq "two PR worktrees: exit 1" "$rc" "1"
 assert_contains "two PR worktrees: names both" "$out" "$RW2"
 git -C "$A" worktree remove --force "$RW2"
+
+# --- resume only in a worktree that is the bead's (wb-cq1)
+# a PR for other work that only mentions the bead ("blocked by") isn't its: refuse as before wb-1dr
+PR13='[{"number":14,"title":"other work","body":"Blocked by acme-b13.","headRefName":"claude/resume","url":"u14"}]'
+: > "$FAKE_BD_LOG"
+out="$(WB_PR_CHECK=1 FAKE_GH_PRS="$PR13" "$NS" acme-b13 --space acme --no-launch 2>&1)"; rc=$?
+assert_eq "PR only mentions it: exit 1" "$rc" "1"
+assert_not_contains "PR only mentions it: no resume" "$out" "WORKTREE_RESUMED"
+assert_not_contains "PR only mentions it: not claimed" "$(cat "$FAKE_BD_LOG")" "--claim"
+assert_contains "PR only mentions it: gives the link" "$out" "u14"
+assert_contains "PR only mentions it: --force starts anyway" "$out" "new-session acme-b13 --force"
+assert_not_contains "PR only mentions it: no checkout hint" "$out" "worktree add"
+# a closing keyword in the body makes it the bead's
+for kw in "Fixes acme-b13" "resolved: acme-b13" "closes ACME-B13"; do
+  PRK='[{"number":14,"title":"other words","body":"'"$kw"'","headRefName":"claude/resume","url":"u14"}]'
+  out="$(WB_PR_CHECK=1 FAKE_GH_PRS="$PRK" "$NS" acme-b13 --space acme --no-launch 2>&1)"; rc=$?
+  assert_eq "closing keyword ($kw): resumes" "$rc:$(printf '%s\n' "$out" | tail -1)" "0:WORKTREE_DIR=$RW/app"
+done
+# the resumed worktree is the PR's, with its work: no end-session --force hint on a failure there
+out="$(FAKE_BD_WHERE=shadow WB_PR_CHECK=1 FAKE_GH_PRS="$PR11" "$NS" acme-b11 --space acme --no-launch 2>&1)"; rc=$?
+assert_eq "resume, store check fails: exit 1" "$rc" "1"
+assert_not_contains "resume, store check fails: no end-session hint" "$out" "end-session"
+assert_contains "resume, store check fails: says the worktree was left" "$out" "left as it was"
+out="$(FAKE_BD_WHERE=fail WB_PR_CHECK=1 FAKE_GH_PRS="$PR11" "$NS" acme-b11 --space acme --no-launch 2>&1)"; rc=$?
+assert_eq "resume, store can't be told: exit 1" "$rc" "1"
+assert_not_contains "resume, store can't be told: no end-session hint" "$out" "end-session"
+out="$(FAKE_BD_UPDATE_RC=1 WB_PR_CHECK=1 FAKE_GH_PRS="$PR11" "$NS" acme-b11 --space acme --no-launch 2>&1)"; rc=$?
+assert_eq "resume, claim fails: exit 1" "$rc" "1"
+assert_not_contains "resume, claim fails: no end-session hint" "$out" "end-session"
+out="$(CC_RC=1 WB_PR_CHECK=1 FAKE_GH_PRS="$PR11" "$NS" acme-b11 --space acme --no-launch 2>&1)"; rc=$?
+assert_eq "resume, claim_check refuses: exit 1" "$rc" "1"
+assert_not_contains "resume, claim_check refuses: no --force (an empty worktree beside the work)" "$out" "--force"
+[ -d "$RW" ] && ok "resume failures: the PR's worktree is still there" || bad "resume failures: the PR's worktree is gone"
+# its worktree held by another in-progress bead: not this bead's to carry on in
+git -C "$A" branch -q claude/taken origin/main; git -C "$A" worktree add -q "$T/pr-wt3" claude/taken
+PR15='[{"number":15,"title":"acme-b14 and more","body":"","headRefName":"claude/taken","url":"u15"}]'
+: > "$FAKE_BD_LOG"
+out="$(WB_PR_CHECK=1 FAKE_GH_PRS="$PR15" "$NS" acme-b14 --space acme --no-launch 2>&1)"; rc=$?
+assert_eq "PR worktree another bead holds: exit 1" "$rc" "1"
+assert_contains "PR worktree another bead holds: names it" "$out" "acme-b15"
+assert_not_contains "PR worktree another bead holds: no resume" "$out" "WORKTREE_RESUMED"
+assert_not_contains "PR worktree another bead holds: not claimed" "$(cat "$FAKE_BD_LOG")" "--claim"
+# its holder can't be told (bd can't list the store): fail closed
+: > "$A/.beads/fake-missing"   # bd list fails there; bd show still answers
+out="$(WB_PR_CHECK=1 FAKE_GH_PRS="$PR11" "$NS" acme-b11 --space acme --no-launch 2>&1)"; rc=$?
+rm -f "$A/.beads/fake-missing"
+assert_eq "PR worktree whose holders can't be listed: exit 1" "$rc" "1"
+assert_not_contains "PR worktree whose holders can't be listed: no resume" "$out" "WORKTREE_RESUMED"
+# opened again after a resume: in progress in the PR's worktree is that same worktree, not a holder
+git -C "$A" branch -q claude/again origin/main; git -C "$A" worktree add -q "$T/pr-wt4" claude/again
+PR16='[{"number":16,"title":"acme-b16","body":"","headRefName":"claude/again","url":"u16"}]'
+out="$(WB_PR_CHECK=1 FAKE_GH_PRS="$PR16" "$NS" acme-b16 --space acme --no-launch 2>&1)"; rc=$?
+assert_eq "opened again after a resume: resumes again" "$rc:$(printf '%s\n' "$out" | tail -1)" "0:WORKTREE_DIR=$T/pr-wt4/app"
+out="$(WB_PR_CHECK=1 "$NS" acme-b16 --space acme --no-launch 2>&1)"; rc=$?
+assert_eq "in progress there, no PR naming it: still refused" "$rc" "1"
+# a fork's branch is not the local branch of that name: never a resume; check it out by pull/N/head
+PR21='[{"number":21,"title":"acme-b17","body":"","headRefName":"claude/resume","isCrossRepository":true,"url":"u21"}]'
+out="$(WB_PR_CHECK=1 FAKE_GH_PRS="$PR21" "$NS" acme-b17 --space acme --no-launch 2>&1)"; rc=$?
+assert_eq "fork PR: exit 1" "$rc" "1"
+assert_not_contains "fork PR: no resume in a same-named local branch" "$out" "WORKTREE_RESUMED"
+assert_contains "fork PR: fetch its pull/N/head" "$out" "pull/21/head"
+assert_not_contains "fork PR: no --force" "$out" "--force"
+assert_not_contains "fork PR: not 'open it again' (it never resumes)" "$out" "open acme-b17 again"
+assert_contains "fork PR: carry on there by hand" "$out" "by hand"
+# its branch checked out in the main checkout: git won't add a worktree for it there
+PR22='[{"number":22,"title":"acme-b18","body":"","headRefName":"main","url":"u22"}]'
+out="$(WB_PR_CHECK=1 FAKE_GH_PRS="$PR22" "$NS" acme-b18 --space acme --no-launch 2>&1)"; rc=$?
+assert_eq "PR branch in the main checkout: exit 1" "$rc" "1"
+assert_contains "PR branch in the main checkout: says so" "$out" "main checkout"
+assert_not_contains "PR branch in the main checkout: no --force" "$out" "--force"
+git -C "$A" worktree remove --force "$T/pr-wt3"; git -C "$A" worktree remove --force "$T/pr-wt4"
 
 # --- the space's own claim_check, with the bead and branch
 out="$(CC_RC=1 "$NS" acme-b6 --space acme --no-launch 2>&1)"; rc=$?

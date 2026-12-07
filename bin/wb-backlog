@@ -26,6 +26,10 @@
       its last claim note (lib/wb_session.py worktree_of). The one updated last
       (grooming's writes aside) when several are; exits 1 if none. --status adds
       a tab and its status (end-session --if-merged keeps a worktree whose bead is open)
+  wb-backlog claimed ROOT PATH --in-progress
+                               every in-progress bead claimed there, one id a line (none:
+      no output, exit 0); exits 3 when bd can't read the store. new-session resumes in an open
+      pull request's worktree only when no other bead holds it
   wb-backlog locate SPACES_TSV ID
       where a full bead id lives, for launch <bead-id>: the 1-based row of SPACES_TSV
       (wb-spaces' output) whose store has it, its status and its claimed worktree (or -),
@@ -356,10 +360,19 @@ def cmd_list(root, snapshot=None, flow=None):
     return 0
 
 
-def cmd_claimed(root, path, status=False):
+def cmd_claimed(root, path, status=False, in_progress=False):
     state, data = read(root, "--all")  # closed too: a finished worktree's bead is closed
     want = os.path.realpath(path)
     hits = [b for b in data or [] if worktree(b) != "-" and os.path.realpath(worktree(b)) == want]
+    if in_progress:
+        # "none" must not be what a failed read looks like: the caller fails closed on 3
+        if state not in ("ok", "empty"):
+            print(f"wb-backlog: couldn't read the bead store in {root} ({state})", file=sys.stderr)
+            return 3
+        for b in hits:
+            if b.get("status") == "in_progress":
+                print(b.get("id", ""))
+        return 0
     if not hits:
         return 1
     # after "continue here" (wb-focus) the old and the new bead both name the
@@ -612,6 +625,8 @@ def main(argv):
         return cmd_claimed(args[1], args[2])
     if len(args) == 4 and args[0] == "claimed" and args[3] == "--status":
         return cmd_claimed(args[1], args[2], status=True)
+    if len(args) == 4 and args[0] == "claimed" and args[3] == "--in-progress":
+        return cmd_claimed(args[1], args[2], in_progress=True)
     if len(args) == 3 and args[0] == "locate":
         return cmd_locate(args[1], args[2])
     if len(args) in (3, 4) and args[0] == "preview":
