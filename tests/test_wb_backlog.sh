@@ -121,6 +121,9 @@ assert_eq "icebox: last, in its own section, even with a wave label" "$(printf '
 assert_eq "idle: days since a claim was touched, past 7" "$(printf '%s\n' "$out" | cut -f1,10 | tr '\t\n' ': ')" \
   "ice-2:- ice-3:23 ice-4:- ice-5:- ice-6:- ice-1:- "
 assert_eq "summary: icebox apart from open, idle claims counted" "$("$WB" summary "$T/store")" "open 5 · icebox 1 · claimed 3 (1 idle)"
+# --tsv (wb-4j1.1): the same counts as fields, for screen 1's columns:
+# state, to decide, this week, up next, in progress, untouched, open (not someday), someday
+assert_eq "summary --tsv: fields" "$("$WB" summary "$T/store" --tsv)" "ok	0	0	0	3	1	5	1"
 reset_bd; python3 - "$FX/waves.json" "$FAKE_BD_DIR/stdout" <<'EOF'
 import json, sys
 d = json.load(open(sys.argv[1]))
@@ -128,12 +131,14 @@ d.append({"id": "acme-i1", "title": "Iced", "status": "open", "priority": 2, "la
 json.dump(d, open(sys.argv[2], "w"))
 EOF
 assert_eq "summary with waves: icebox at the end" "$("$WB" summary "$T/store")" "NOW 2 · NEXT 1 · claimed 1 · icebox 1"
+assert_eq "summary --tsv with waves" "$("$WB" summary "$T/store" --tsv | cut -f1,3,4,5,8)" "ok	2	1	1	1"
 
 reset_bd
 "$WB" list "$T/nostore" >/dev/null; rc=$?
 assert_eq "no .beads exits 21" "$rc" "21"
 if [ ! -f "$FAKE_BD_DIR/calls" ]; then ok "no .beads: bd not called"; else bad "bd was called without .beads"; fi
 assert_eq "no-store summary" "$("$WB" summary "$T/nostore")" "(no bead store)"
+assert_eq "no-store summary --tsv: the state alone" "$("$WB" summary "$T/nostore" --tsv)" "no-store"
 
 # .beads higher up in the same git repo counts (a root can be a subfolder); above the repo it doesn't.
 mkdir -p "$T/repo/.git" "$T/repo/projects/app" "$T/outer/proj/.git"; mkstore "$T/repo" "$T/outer"
@@ -306,6 +311,7 @@ out="$("$WB" list "$T/store")"
 assert_eq "attention: field 12 ranks flagged beads by priority, reason from the last attention note" \
   "$(printf '%s\n' "$out" | cut -f1,12 | sort | tr '\t\n' ':|')" \
   "at-1:2 due Nov 2 · money|at-2:1 attention|at-3:3 attention|at-4:-|at-5:-|at-6:-|"
+assert_eq "summary --tsv: to decide counts every flagged bead, someday ones too" "$("$WB" summary "$T/store" --tsv | cut -f2)" "3"
 assert_eq "attention: never also a pick" \
   "$(printf '%s\n' "$out" | awk -F'\t' '$11 != "-" && $12 != "-"' | wc -l | tr -d ' ')" "0"
 assert_eq "attention: the others are still picked" \

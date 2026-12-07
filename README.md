@@ -121,10 +121,15 @@ changes or isn't on a branch. `wb-update --version` prints the installed version
   you're in carries on. Say "open acme-a2" to a session and it runs it. The first time, macOS asks
   to let Terminal control System Events. Turn Terminal on under Privacy & Security >
   Accessibility, or `wb-open` will tell you to.
+- **The first screen** is a table of your spaces: how many Claude tabs are waiting for you, how
+  many tasks are flagged for you to decide, what's planned this week and up next, and what's in
+  progress (with how many have sat untouched over a week). A group's spaces sit under one
+  heading; folders with no task list are listed together at the end. Grooming's news (a run to
+  review, a strategy session due) has its own rows under PLANNING; choosing one opens that space.
 - **`wb-next`:** what's ready after a bead closes: the ready beads in its epic, then the space's
   other ready beads, each by full id. A session runs it when its bead closes and shows you the
   list; say "open <id>" to start one in a new tab.
-- **`✦ more…`** (the last row of the first screen) holds the commands about workbench as a whole:
+- **`✦ more: …`** (the last row of the first screen) holds the commands about workbench as a whole:
   `New space`, `All open tabs`, `Clean up finished work` (`wb-tidy`), `Check my setup`
   (`wb-doctor`), `Update workbench` (`wb-update`) and `Sync the roadmap page` (`wb-roadmap sync`),
   each described by what it does for you. esc or `← back` returns to your spaces.
@@ -259,8 +264,8 @@ A session the launcher (or `new-session`) starts knows which bead it's on:
   step), working, and nothing pending. Plain shells and sessions with no bead are labelled, not
   dropped. It only reads, in about a second; a bead store that doesn't answer within 2s
   (`WB_TABS_BD_TIMEOUT`) says so on its rows. The launcher has it too, as
-  `All open tabs` under `✦ more…`, where it's a list: Enter or a double-click goes to that tab (Apple Terminal), and esc brings you back. The first screen also shows a yellow
-  `N waiting on you` on each space, and the total on `✦ more…`.
+  `All open tabs` under `✦ more: …`, where it's a list: Enter or a double-click goes to that tab (Apple Terminal), and esc brings you back. The first screen also shows a yellow
+  `N tabs` under WAITING ON YOU on each space, and `N tabs waiting for you` on `✦ more: …`.
 - **A bell on the tab that needs you:** add `"preferredNotifChannel": "terminal_bell"` to
   `settings.json` in each Claude config dir. Claude Code then rings the terminal bell when a session
   finishes or pauses for permission while you're away, and Apple Terminal shows it on that tab.
@@ -274,9 +279,10 @@ A session the launcher (or `new-session`) starts knows which bead it's on:
   instead of showing the launcher. Allow Terminal under System Settings > Privacy & Security >
   Automation the first time. Snapshots older than 7 days are pruned; they live in
   `~/.local/state/workbench/restore/`.
-- **When to restart.** The launcher's screens show `up 162 days · swap 41 GB on 32 GB RAM`, in
-  yellow with `restart soon` once the Mac has been up 30 days or swap reaches half of RAM, which
-  is when it starts to grind. `wb-health` prints the same line.
+- **When to restart.** Once the Mac has been on 30 days or swap reaches half of its memory, which
+  is when it starts to grind, the launcher's screens say so in yellow: `Time to restart: this Mac
+  is using 16 GB of swap on 32 GB of memory. Your tabs reopen afterwards.` Until then they say
+  nothing. `wb-health` prints the numbers any time: `up 19 days · swap 16 GB on 32 GB RAM`.
 - **Tidying finished worktrees.** `wb-tidy` lists every worktree with whether it's finished:
   merged into the default branch (squash merges too, through `gh`), nothing uncommitted, no Claude session open in it, and its bead
   closed. It offers only those, all ticked; Enter runs `end-session` on each, one at a time,
@@ -304,7 +310,7 @@ in this repo: `goals.md` (3-5 goals, a `date: YYYY-MM-DD` line, optional `sprint
 | When | What | Who |
 |---|---|---|
 | Saturday 06:00 | **Grooming**: a read-only Claude judges the backlog against the plan. `wb-groom` applies what policy allows (sprint labels, icebox of unprotected beads, `attention` flags) and leaves the rest as proposals. A run that fails (an expired Claude login, say) posts a macOS notification saying why. | launchd, unattended (`wb-groom run --all`, log in `~/.local/state/workbench/groom/launchd.log`) |
-| Next time you open the launcher | **Review**: screen 1 shows `groomed Sat · review` (`groomed Sat · partial · review` when the judge did not show it read the whole backlog, so nothing was applied unattended; `… · review · 4 earlier unreviewed` when older runs are still to review too; or `grooming missed Oct 24, see launchd.log` when a Saturday run left nothing to review, or `grooming failed Sat, see summary` when the newest run stopped with nothing applied; `grooming failed Sat: Claude login expired, log in again` when the fix is a fresh login on the space's Claude account); the work screen has `✦ review Saturday's grooming`. Claude walks the summary with you and applies what you accept. | you, with Claude |
+| Next time you open the launcher | **Review**: screen 1 has a PLANNING row, `✦ Review Saturday's grooming of Acme` (`(partial)` when the judge did not show it read the whole backlog, so nothing was applied unattended; `(4 earlier not reviewed yet)` when older runs are still to review too; or `Grooming of Acme didn't run on Oct 24: see launchd.log` when a Saturday run left nothing to review, `Grooming of Acme failed on Saturday: see its summary` when the newest run stopped with nothing applied, `…: Claude's login expired, log in again` when the fix is a fresh login on the space's Claude account); the work screen has `✦ review Saturday's grooming`. Claude walks the summary with you and applies what you accept. | you, with Claude |
 | A new space's first plan | **Start a plan**: a beads space with no plan and no grooming runs has `✦ start a plan` on its work screen (screen 1 says nothing). It is the strategy session below, drafting from the backlog. | you, with Claude |
 | Monthly, or when the plan is 30+ days old | **Strategy**: screen 1 shows `strategy due`; Claude prepares from the month's closes and what you reversed, and rewrites the plan with you. | you, with Claude |
 
@@ -365,7 +371,7 @@ wb-roadmap sync [SPACE]   # a Claude session: publish the page the first time, a
 wb-roadmap url            # the page's link for this account
 ```
 
-The launcher has it under `✦ more…` as `Sync the roadmap page`. The page shows the spaces of the
+The launcher has it under `✦ more: …` as `Sync the roadmap page`. The page shows the spaces of the
 account the session runs as (`SPACE` picks a space's `claude_config`). Changes from the page keep
 the same rules as Claude Desktop. A bead that changed on the Mac since the page last synced keeps
 the Mac's version, and the page says the change wasn't applied. The page holds a copy of the tasks

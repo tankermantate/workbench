@@ -127,7 +127,7 @@ assert_contains "first screen: then the notice" "$out" "workbench 0.2 available:
 out=$(first "_wb_header 'enter: choose'")
 assert_eq "other screens: no notice" "$out" "enter: choose"
 src=$(cat "$REPO/shell/workbench.zsh")
-assert_contains "the space screen (fzf) uses the first header" "$src" "--header=\"\$(_wb_first_header 'enter: choose"
+assert_contains "the space screen (fzf) uses the first header" "$src" "--header=\"\$(_wb_first_header 'enter: open"
 assert_contains "the numbered menu prints the notice too" "$src" 'bin/wb-update --notice >&2'
 
 # the repo's own release files stay in step

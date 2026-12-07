@@ -38,7 +38,8 @@ needs.
 
 ## The commands submenu
 
-The first screen keeps its space rows and `[q]`, and its `✦ open tabs` row becomes `✦ more…`,
+The first screen keeps its space rows and `[q]`, and its `✦ open tabs` row becomes `✦ more…`
+(`✦ more: open tabs, new space, setup, update` since wb-4j1.1),
 still showing the waiting count (`N waiting on you`) so nothing is lost at a glance.
 
 ```

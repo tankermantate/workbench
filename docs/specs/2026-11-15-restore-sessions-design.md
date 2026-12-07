@@ -97,7 +97,9 @@ tab opened tomorrow never resumes something by surprise.
 `restart soon: wb-restore brings your tabs back` at 30 days up or when swap in use reaches half
 of RAM. Swap is measured against RAM, not against its own total: macOS grows the swap files to
 fit, so used/total sits near 100% whether the machine is struggling or not (measured 2026-11-15:
-41.6 of 43 GB). The launcher puts the line under the keys in its space and tabs screens' fzf
-headers, yellow when due, and above the numbered menu without fzf. It reads three sysctls,
+41.6 of 43 GB). The launcher shows `wb-health --notice` instead (wb-4j1.1): nothing on a healthy
+Mac, and when a restart is due one sentence, such as `Time to restart: this Mac is using 16 GB of
+swap on 32 GB of memory. Your tabs reopen afterwards.`, under the keys in its fzf headers, yellow,
+and above the numbered menu without fzf. The numbers stay in plain `wb-health`. It reads three sysctls,
 never fails and never waits: what it can't read it leaves out. `WB_BOOTTIME`, `WB_SWAPUSAGE`
 and `WB_MEMSIZE` fake them.
