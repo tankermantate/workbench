@@ -80,9 +80,21 @@ listing the space keys.
      body, other than one on this branch. Only for a GitHub origin (`WB_PR_CHECK=1` forces it, `0`
      skips it). `gh` is optional: when it is missing or `gh auth status` fails, the check is
      skipped with a note. A logged-in `gh` whose `gh pr list` fails or takes over 20 s
-     (`WB_GH_TIMEOUT`) refuses too;
+     (`WB_GH_TIMEOUT`) refuses too. When exactly one named pull request's branch is checked out
+     in a linked worktree here (`git worktree list`; never the main checkout), that is no refusal
+     but a resume (wb-1dr): the session carries on in that worktree, on that branch, saying so,
+     unless a Claude session is open in it now (`lib/wb_live.py sessions-in`; one that can't be
+     told refuses too), since a second one would share its conversation. Two such worktrees
+     refuse, naming both. With none, the refusal gives the `git fetch` and `git worktree add` that
+     check the pull request's branch out, not `--force`, which would make an empty worktree from
+     the default branch beside the work;
    - the space's `claim_check` hook (below) exits non-zero.
-4. **Create** the worktree on the new branch.
+4. **Create** the worktree on the new branch. A resume skips this, and step 6: the worktree was set
+   up when it was made. The beads link and the claim (naming the pull request's branch and
+   worktree) still run, so the next open finds it claimed there. With `--no-launch` a resume adds
+   a `WORKTREE_RESUMED=1` line before `WORKTREE_DIR=`; the launcher then starts Claude with
+   `--continue` when the folder has a conversation (as for a claimed bead), else on the bead's
+   opening prompt. Launched by `new-session` itself, it adds `--continue` the same way.
 5. **Beads link.** If the space has a bead store (the nearest `.beads` from `root` up to the repo
    top that holds bd's `config.yaml` or `metadata.json`; a `.beads` without them, such as old exports
    left in a subfolder, is skipped, as bd skips it), the worktree gets the matching `.beads` folder (mode 700, created if git

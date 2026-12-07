@@ -179,7 +179,9 @@ end-session [<worktree>]           # remove it by hand (the launcher does it whe
 store, runs the space's `on_create` hook, claims the bead and starts Claude. It first refuses a bead
 someone else is already building, before making anything: one in progress in another worktree that
 still exists, one an open pull request names (on a GitHub origin, when `gh` is logged in; a cloud
-run claims a bead that way, and bd can't see it), or one the space's `claim_check` refuses. `--force` starts anyway. A
+run claims a bead that way, and bd can't see it), or one the space's `claim_check` refuses. `--force` starts anyway. When the pull request naming it
+has its branch in a worktree on this Mac already, `new-session` carries on there instead
+(continuing its conversation if it has one); with none here, it says how to check that branch out. A
 claim that fails stops the session too, since no one else could see it was building the bead.
 
 When Claude exits in a session the launcher started, the launcher runs `end-session --if-merged`

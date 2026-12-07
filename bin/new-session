@@ -12,7 +12,9 @@ usage() {
 Usage: new-session <bead-id> [--space <key>] [--no-launch] [--safe] [--force]
        new-session <space-key> [topic words...] [--no-launch] [--safe]
 
-  <bead-id>     work on that bead: branch feat/<title> (fix/<title> for a bug); the bead is claimed
+  <bead-id>     work on that bead: branch feat/<title> (fix/<title> for a bug); the bead is claimed.
+                An open pull request naming it whose branch has a worktree here: carry on in that
+                worktree instead (claude --continue when it has a conversation)
   <space-key>   explore: branch explore/<topic>, or explore/<timestamp> with no topic
   --space KEY   the bead's space (the launcher passes it); otherwise each
                 worktree space's bead store is asked
@@ -120,12 +122,15 @@ fi
 # ---- is anyone else building this bead? Asked before anything is made (wb-03x). bd's --claim
 # is no fence here: it re-claims an in-progress bead for the same assignee, and every session
 # on this Mac is the owner's. A cloud run claims by opening a pull request bd can't see.
+# $3 noforce: --force is no way out there (it would make an empty worktree from main beside the work).
 held() {
   echo "new-session: $BEAD is already being built: $1" >&2
-  [ -z "${2:-}" ] || echo "             $2" >&2
-  echo "             Nothing was made. If that claim is stale, start anyway with: new-session $BEAD --force" >&2
+  [ -z "${2:-}" ] || printf '%s\n' "$2" | sed 's/^/             /' >&2
+  if [ "${3:-}" = noforce ]; then echo "             Nothing was made." >&2
+  else echo "             Nothing was made. If that claim is stale, start anyway with: new-session $BEAD --force" >&2; fi
   exit 1
 }
+RESUME=0
 if [ -n "$BEAD" ] && [ "$FORCE" -eq 1 ]; then
   echo "  note: --force: not checking whether $BEAD is held elsewhere." >&2
 elif [ -n "$BEAD" ]; then
@@ -165,15 +170,54 @@ bead, branch = sys.argv[1:]
 pat = re.compile(r"(?<![\w.-])" + re.escape(bead) + r"(?![\w-]|\.\w)", re.I)
 for p in json.loads(sys.stdin.read() or "[]"):
     if p.get("headRefName") != branch and any(pat.search(p.get(k) or "") for k in ("title", "body")):
-        print(p.get("url") or "#%s" % p.get("number"))
+        print("%s\t%s" % (p.get("url") or "#%s" % p.get("number"), p.get("headRefName") or ""))
 ' "$BEAD" "$BRANCH"); then
       held "or maybe not: couldn't list the open pull requests (gh pr list failed or was slow)," \
            "so a cloud run's claim can't be ruled out. (WB_PR_CHECK=0 skips this check.)"
     fi
     if [ -n "$named" ]; then
-      held "an open pull request names it: $(printf '%s' "$named" | tr '\n' ' ')" \
-           "Carry on in that pull request's branch, or close it first."
+      # Its branch may already have a worktree here (wb-1dr): then carrying on there is the
+      # session, not a refusal. Linked worktrees only: the main checkout is never a session's.
+      urls=$(printf '%s\n' "$named" | cut -f1 | tr '\n' ' ')
+      found=""; howto=""
+      while IFS=$'\t' read -r url head; do
+        wt=$(printf '%s\n' "$LIST" | awk -v b="branch refs/heads/$head" \
+               '/^worktree /{n++; w=substr($0,10)} $0==b && n>1 {print w}')
+        if [ -n "$head" ] && [ -n "$wt" ]; then
+          found="$found$wt	$head	$url
+"
+        elif [ -n "$head" ]; then
+          howto="$howto
+  git -C $(ws_quote "$REPO") fetch origin $(ws_quote "$head") && git -C $(ws_quote "$REPO") worktree add $(ws_quote "$WT_DIR/$S_KEY-$(ws_slugify "$head")") $(ws_quote "$head")"
+        fi
+      done <<< "$named"
+      found=$(printf '%s' "$found" | sed '/^$/d' | sort -u)
+      case $(printf '%s\n' "$found" | sed '/^$/d' | wc -l | tr -d ' ') in
+        0) held "an open pull request names it: $urls" \
+             "Its branch has no worktree on this Mac. To carry on there, check it out:$howto
+then open $BEAD again. Or close that pull request first." noforce ;;
+        1) RESUME=1
+           RESUME_WT=$(printf '%s' "$found" | cut -f1)
+           RESUME_BRANCH=$(printf '%s' "$found" | cut -f2)
+           RESUME_URL=$(printf '%s' "$found" | cut -f3) ;;
+        *) held "open pull requests name it, each with a worktree here: $urls" \
+             "$(printf '%s\n' "$found" | cut -f1 | sed 's/^/  /')
+Carry on in the right one (cd to it and run claude --continue), or close the others first." noforce ;;
+      esac
     fi
+  fi
+  if [ "$RESUME" = 1 ]; then
+    # A Claude session open in it already: a second one would share (and fork) its conversation.
+    live=$(python3 "$WB_HOME/lib/wb_live.py" sessions-in "$RESUME_WT" 2>&1) && lrc=0 || lrc=$?
+    case $lrc in
+      0) ;;
+      1) held "$RESUME_URL is on $RESUME_BRANCH, and a Claude session is open in its worktree $RESUME_WT (pid $live)." \
+              "Go to that tab (wb-tabs lists them)." noforce ;;
+      *) held "$RESUME_URL is on $RESUME_BRANCH, with a worktree here, but whether a Claude session is open in it can't be told: $live" \
+              "Carry on there by hand: cd $(ws_quote "$RESUME_WT") && claude --continue" noforce ;;
+    esac
+    WORKTREE=$RESUME_WT; BRANCH=$RESUME_BRANCH
+    echo "→ $RESUME_URL names $BEAD and its branch $BRANCH is checked out at $WORKTREE: carrying on there"
   fi
   # 3. The space's own check (claim_check), in the main checkout's project folder: any exit
   #    but 0 refuses, a can't-tell (exit 2, say) included.
@@ -186,15 +230,17 @@ for p in json.loads(sys.stdin.read() or "[]"):
   fi
 fi
 
-# ---- create
-echo "→ creating worktree at $WORKTREE on branch $BRANCH (from $BASE)"
-mkdir -p "$WT_DIR"
-if git -C "$REPO" show-ref --verify --quiet "refs/heads/$BRANCH"; then
-  # An earlier end-session kept this unmerged branch: carry on from it.
-  echo "→ reusing branch $BRANCH (it already exists; its work carries on)"
-  git -C "$REPO" worktree add --quiet "$WORKTREE" "$BRANCH" || die "git worktree add failed" 1
-else
-  git -C "$REPO" worktree add --quiet -b "$BRANCH" "$WORKTREE" "$BASE" || die "git worktree add failed" 1
+# ---- create (a resumed worktree exists already: the pull request's, found above)
+if [ "$RESUME" = 0 ]; then
+  echo "→ creating worktree at $WORKTREE on branch $BRANCH (from $BASE)"
+  mkdir -p "$WT_DIR"
+  if git -C "$REPO" show-ref --verify --quiet "refs/heads/$BRANCH"; then
+    # An earlier end-session kept this unmerged branch: carry on from it.
+    echo "→ reusing branch $BRANCH (it already exists; its work carries on)"
+    git -C "$REPO" worktree add --quiet "$WORKTREE" "$BRANCH" || die "git worktree add failed" 1
+  else
+    git -C "$REPO" worktree add --quiet -b "$BRANCH" "$WORKTREE" "$BASE" || die "git worktree add failed" 1
+  fi
 fi
 WORKTREE=$(cd "$WORKTREE" && pwd -P)
 PROJECT="$WORKTREE${PREFIX:+/$PREFIX}"
@@ -238,7 +284,9 @@ fi
 # ---- the space's own setup
 export WB_SPACE="$S_KEY" WB_WORKTREE="$WORKTREE" WB_PROJECT="$PROJECT" WB_SOURCE="$SOURCE" \
        WB_BRANCH="$BRANCH" WB_BEAD="$BEAD"
-if [ -n "$S_ON_CREATE" ]; then
+if [ -n "$S_ON_CREATE" ] && [ "$RESUME" = 1 ]; then
+  echo "  note: on_create not run: the worktree was set up when it was made."
+elif [ -n "$S_ON_CREATE" ]; then
   echo "→ on_create: $S_ON_CREATE"
   if ! ws_run_hook "$S_ON_CREATE" "$PROJECT"; then
     echo "new-session: on_create failed; the worktree is still at $WORKTREE." >&2
@@ -283,7 +331,9 @@ cat <<EOF
 EOF
 
 if [ "$LAUNCH" -eq 0 ]; then
-  echo "WORKTREE_DIR=$PROJECT"   # the launcher reads this last line
+  # the launcher reads these: a resumed worktree may have a conversation to --continue
+  [ "$RESUME" = 0 ] || echo "WORKTREE_RESUMED=1"
+  echo "WORKTREE_DIR=$PROJECT"
   exit 0
 fi
 
@@ -297,6 +347,12 @@ CMD=(claude)
 if SETTINGS=$("$WB_HOME/bin/wb-session-hook" settings-file 2>/dev/null); then CMD+=(--settings "$SETTINGS"); fi
 # auto mode: routine actions run unprompted, risky ones are still stopped; a safe space asks every time
 if [ "$SAFE" -eq 0 ] && [ "$S_SAFE" != 1 ]; then CMD+=(--permission-mode auto); else CMD+=(--permission-mode manual); fi
+# A resumed worktree's earlier conversation, where Claude keeps it (as the launcher's
+# _wb_has_conversation reads it): <config>/projects/<real path, non-alphanumerics as ->/*.jsonl.
+if [ "$RESUME" = 1 ]; then
+  conv="${S_CLAUDE_CONFIG:-$HOME/.claude}/projects/$(printf '%s' "$PROJECT" | sed 's/[^A-Za-z0-9]/-/g')"
+  if ls "$conv"/*.jsonl >/dev/null 2>&1; then CMD+=(--continue); fi
+fi
 cd "$PROJECT"
 if [ -n "${WORKBENCH_DRY_RUN:-}" ]; then
   echo "DRY-RUN: cd $(ws_quote "$PROJECT") && $(ws_quote "${ENVS[@]}" "${CMD[@]}")"
