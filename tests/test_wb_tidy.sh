@@ -70,6 +70,10 @@ assert_contains "and says how to include it" "$(line "$out" acme-nobead)" "no be
 assert_contains "an open bead keeps it" "$(line "$out" acme-open)" "keep"
 assert_contains "and says so" "$(line "$out" acme-open)" "ac-2 is in_progress"
 assert_contains "an unmerged branch keeps it" "$(line "$out" acme-unmerged)" "not merged into main"
+assert_contains "an unmerged branch whose bead is closed: the bead says shipped too soon" "$(line "$out" acme-unmerged)" \
+  "not merged into main, but its bead ac-3 is closed: bd reopen ac-3 until it merges"
+assert_contains "a merged branch whose bead is open: close it" "$(line "$out" acme-open)" \
+  "ac-2 is in_progress, but its branch is merged: close it (bd close ac-2) once you've checked what shipped"
 assert_contains "uncommitted changes keep it" "$(line "$out" acme-dirty)" "uncommitted changes"
 assert_contains "a live session keeps it" "$(line "$out" acme-live)" "a Claude session is open in it"
 assert_contains "a folder no space claims is listed" "$(line "$out" stray)" "keep"

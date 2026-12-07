@@ -15,11 +15,10 @@ passing, once it has any.
 Closing a bead, in order. Stop at the first failure and report it; don't work around it.
 
 1. Run the project's tests: all pass.
-2. `bd close <id> --reason="<what shipped; what did not>"`.
-3. `git status`, then stage by name the files the work touched. Never `git add -A` or `git add .`.
-4. One commit per bead on the session's branch, message `<type>: <summary> (<bead-id>)`
+2. `git status`, then stage by name the files the work touched. Never `git add -A` or `git add .`.
+3. One commit per bead on the session's branch, message `<type>: <summary> (<bead-id>)`
    (e.g. `feat: export to CSV (acme-a1b)`), with a body saying why.
-5. Bring it into `main`:
+4. Bring it into `main`:
    - **If the repository has an `origin` remote:** `git push -u origin HEAD`, then open a pull
      request (`gh pr create --fill`). `main` changes only through a merged pull request, and
      merging is the owner's call.
@@ -28,7 +27,12 @@ Closing a bead, in order. Stop at the first failure and report it; don't work ar
      out `main` while the main checkout has it). If that isn't a fast-forward because another
      session merged first, rebase the branch onto `main` (it was never pushed), run the tests
      again, and retry. This is the only way `main` changes.
-6. Hand off: the commit, the test result, the pull request link or the merge, what's left open.
+5. Once it's in `main` (the merge on this Mac, or the pull request merged),
+   `bd close <id> --reason="<what shipped; what did not>"`. Not before: a bead closed while its
+   pull request is open says shipped about work that may never merge. Until then it stays in
+   progress, with the pull request named in its notes.
+6. Hand off: the commit, the test result, the pull request link or the merge, whether the bead is
+   closed (or what it waits on), what's left open.
 
 Never: force-push, `--no-verify`, amend or rebase anything already pushed, or merge your own pull
 request unless the owner asks.

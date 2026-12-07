@@ -37,7 +37,11 @@ later `bd update --notes`). Decided 2026-11-16, after a first cut that offered t
 Since then new-session also links the bead in its metadata, which a notes rewrite can't drop; beads
 claimed before that and since rewritten still read as none.
 
-Everything else is listed as `keep` with the first reason that holds. Folders in
+Everything else is listed as `keep` with the first reason that holds. Two say what to do about the
+bead, since a bead closes only once its pull request merges (wb-emf): an unmerged branch whose bead
+is closed adds `but its bead X is closed: bd reopen X until it merges` (closed too soon, it reads
+as shipped), and a merged branch whose bead is still open says to close it once you've checked
+what shipped (it merged after its session ended, so nothing closed it). Folders in
 `WB_WORKTREES_DIR` that no space's repo has as a worktree are listed and never offered.
 
 ## Failing closed

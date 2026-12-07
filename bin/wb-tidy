@@ -163,8 +163,13 @@ def survey(no_bead=False):
             if not why and beads is None:
                 why = f"couldn't read {space['name']}'s beads, so its bead is unknown"
             bead = bead_for(path, beads or [])
+            if why and why.startswith(f"not merged into {base}") and bead and bead.get("status") == "closed":
+                # closed before its pull request merged, so the work looks shipped when it may never be (wb-emf)
+                why += f", but its bead {bead.get('id')} is closed: bd reopen {bead.get('id')} until it merges"
             if not why and bead and bead.get("status") != "closed":
-                why = f"its bead {bead.get('id')} is {bead.get('status')}"
+                # it merged after its session ended, so nothing closed the bead
+                why = (f"its bead {bead.get('id')} is {bead.get('status')}, but its branch is {merged}: close it "
+                       f"(bd close {bead.get('id')}) once you've checked what shipped")
             if not why and not bead and not no_bead:
                 why = "merged and clean, but no bead names it; wb-tidy --no-bead offers these too"
             note = (f"bead {bead.get('id')} {bead.get('status')}" if bead else "no bead") + f" · {merged} · clean"
