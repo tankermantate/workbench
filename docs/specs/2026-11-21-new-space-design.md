@@ -173,7 +173,7 @@ It says, with made-up example names only:
   directly.
 - Every behaviour change starts with a failing test; a bead closes only with the project's tests
   passing, once it has any.
-- Closing a bead: tests; `bd close` with a reason; stage the touched files by name; one commit per
+- Closing a bead: tests; stage the touched files by name; one commit per
   bead (`<type>: <summary> (<bead-id>)`) with a body saying why; then
   - **with an `origin`:** push the branch and open a pull request; `main` changes only through a
     merged pull request, which is the owner's call;
@@ -182,6 +182,8 @@ It says, with made-up example names only:
     check out `main` while the main checkout has it); if it isn't a fast-forward because another
     session merged first, rebase the branch onto `main` (it was never pushed), run the tests
     again, and retry. That is the only way `main` changes.
+  - then, once it's in `main`, `bd close` with a reason: never before the merge, or a pull request
+    that never merges leaves a bead saying shipped.
 - Never: force-push, `--no-verify`, rewrite anything pushed, merge your own pull request unless
   asked.
 - The project's why, decisions and open questions live in its epic bead (description, design,

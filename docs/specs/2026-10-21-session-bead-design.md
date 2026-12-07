@@ -39,8 +39,9 @@ What the user said:
 5. **Closing the bead closes out the session.** When the session's own bead is closed, the
    session's job is done. Instead of quietly carrying on with whatever comes next, it winds down:
    - The status line shows `✓ x1y done · close this session`.
-   - Claude does the close-out: in a worktree space it runs `end-session` once the work is merged
-     or pushed, as today.
+   - Claude does the close-out. In a worktree space the bead closes only once its pull request has
+     merged (wb-emf), so by now the work is shipped; if wb-ship hasn't said it's merged, the
+     close-out says to `bd reopen` the bead until it has. The launcher removes the worktree at `/exit`.
    - Claude then tells you to type `/exit` and start the next bead from the launcher, in a fresh
      session with a fresh context.
 
@@ -188,7 +189,7 @@ reading the hook JSON on stdin.
     Claude doesn't.
   - `bd close` of the bound bead (any form that names it): mark the binding `done` and return
     `additionalContext` telling Claude the session's bead is closed. It should finish the close-out
-    (`end-session` in a worktree space, once the work is merged or pushed), then tell the user to
+    (in a worktree space, reopening the bead if wb-ship hasn't said its pull request merged), then tell the user to
     `/exit` and start the next bead from the launcher. Also return `systemMessage: "✓ <short id>
     closed · this session is done"`. A bead with a parent also records `epic` in the binding, and
     both messages carry the epic's close-out (item 5): `bd list --parent <epic> --all` and `bd show
