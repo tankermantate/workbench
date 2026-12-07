@@ -13,7 +13,8 @@ Usage: new-session <bead-id> [--space <key>] [--no-launch] [--safe] [--force]
        new-session <space-key> [topic words...] [--no-launch] [--safe]
 
   <bead-id>     work on that bead: branch feat/<title> (fix/<title> for a bug); the bead is claimed.
-                An open pull request naming it whose branch has a worktree here: carry on in that
+                An open pull request that is the bead's (its id in the title, or after Closes/Fixes/
+                Resolves) whose branch has a worktree here no other bead holds: carry on in that
                 worktree instead (claude --continue when it has a conversation)
   <space-key>   explore: branch explore/<topic>, or explore/<timestamp> with no topic
   --space KEY   the bead's space (the launcher passes it); otherwise each
@@ -136,15 +137,18 @@ if [ -n "$BEAD" ] && [ "$FORCE" -eq 1 ]; then
 elif [ -n "$BEAD" ]; then
   # 1. In progress in another worktree that still exists. One that's gone held it once (an
   #    end-session kept the branch; the bead stays in progress): carrying on is the point.
+  #    Refused below, after the pull requests: one a resume carries on in is no holder (wb-cq1).
+  HELD_IN=""
   if [ "$BEAD_STATUS" = in_progress ]; then
     if [ -n "$BEAD_WORKTREE" ] && [ "$BEAD_WORKTREE" != "$WORKTREE" ] && [ -d "$BEAD_WORKTREE" ]; then
-      held "it is in progress in the worktree $BEAD_WORKTREE." \
-           "Carry on there (cd to it and run claude), or end that session first (end-session $BEAD_WORKTREE)."
+      HELD_IN=$BEAD_WORKTREE
     elif [ -z "$BEAD_WORKTREE" ]; then
       echo "  note: $BEAD is already in progress, with no worktree recorded (claimed by hand?); starting on it." >&2
     fi
   fi
-  # 2. An open pull request naming it, other than this branch's own. Only for a GitHub origin
+  # 2. An open pull request naming it, other than this branch's own. It is the bead's ("own")
+  #    when the id is in its title or after a closing keyword; one that only mentions it in the
+  #    body ("blocked by <id>") may be another bead's, so it only refuses (wb-cq1). Only for a GitHub origin
   #    (WB_PR_CHECK=1 forces it, 0 skips it). gh is optional, so without it, or logged out,
   #    the check is skipped with a note; a logged-in gh that can't list them is a refusal.
   case "${WB_PR_CHECK:-}" in
@@ -162,40 +166,65 @@ elif [ -n "$BEAD" ]; then
   fi
   if [ "$pr_check" = 1 ]; then
     if ! prs=$(cd "$REPO" && ws_timeout "${WB_GH_TIMEOUT:-20}" "${WB_GH:-gh}" pr list --state open --limit 500 \
-                 --json number,title,body,headRefName,url </dev/null 2>/dev/null) \
+                 --json number,title,body,headRefName,isCrossRepository,url </dev/null 2>/dev/null) \
        || ! named=$(printf '%s' "$prs" | python3 -c '
 import json, re, sys
 bead, branch = sys.argv[1:]
 # the id itself, not a child (<id>.3) or a longer id (<id>5)
-pat = re.compile(r"(?<![\w.-])" + re.escape(bead) + r"(?![\w-]|\.\w)", re.I)
+idre = r"(?<![\w.-])" + re.escape(bead) + r"(?![\w-]|\.\w)"
+pat = re.compile(idre, re.I)
+closing = re.compile(r"\b(?:close[sd]?|fix(?:e[sd])?|resolve[sd]?)\s*:?\s*" + idre, re.I)
 for p in json.loads(sys.stdin.read() or "[]"):
-    if p.get("headRefName") != branch and any(pat.search(p.get(k) or "") for k in ("title", "body")):
-        print("%s\t%s" % (p.get("url") or "#%s" % p.get("number"), p.get("headRefName") or ""))
+    title, body = p.get("title") or "", p.get("body") or ""
+    if p.get("headRefName") == branch or not (pat.search(title) or pat.search(body)):
+        continue
+    kind = "own" if pat.search(title) or closing.search(body) else "mention"
+    print("\t".join([p.get("url") or "#%s" % p.get("number"), p.get("headRefName") or "",
+                     str(p.get("number") or ""), kind, "fork" if p.get("isCrossRepository") else "-"]))
 ' "$BEAD" "$BRANCH"); then
       held "or maybe not: couldn't list the open pull requests (gh pr list failed or was slow)," \
            "so a cloud run's claim can't be ruled out. (WB_PR_CHECK=0 skips this check.)"
     fi
-    if [ -n "$named" ]; then
+    own=$(printf '%s\n' "$named" | awk -F'\t' '$4 == "own"')
+    if [ -n "$named" ] && [ -z "$own" ]; then
+      held "an open pull request mentions it: $(printf '%s\n' "$named" | cut -f1 | tr '\n' ' ')" \
+           "Not in its title or after a closing keyword (Closes $BEAD), so it may be another bead's that only refers to this one."
+    fi
+    if [ -n "$own" ]; then
       # Its branch may already have a worktree here (wb-1dr): then carrying on there is the
       # session, not a refusal. Linked worktrees only: the main checkout is never a session's.
-      urls=$(printf '%s\n' "$named" | cut -f1 | tr '\n' ' ')
-      found=""; howto=""
-      while IFS=$'\t' read -r url head; do
-        wt=$(printf '%s\n' "$LIST" | awk -v b="branch refs/heads/$head" \
-               '/^worktree /{n++; w=substr($0,10)} $0==b && n>1 {print w}')
-        if [ -n "$head" ] && [ -n "$wt" ]; then
+      # A fork's branch is never the local branch of that name.
+      urls=$(printf '%s\n' "$own" | cut -f1 | tr '\n' ' ')
+      found=""; howto=""; then_do="then open $BEAD again"
+      while IFS=$'\t' read -r url head num kind fork; do
+        [ -n "$head" ] || continue
+        if [ "$fork" = fork ]; then
+          local_b="pr-$num"
+          howto="$howto
+  (from a fork) git -C $(ws_quote "$REPO") fetch origin $(ws_quote "pull/$num/head:$local_b") && git -C $(ws_quote "$REPO") worktree add $(ws_quote "$WT_DIR/$S_KEY-$local_b") $(ws_quote "$local_b")"
+          # opening the bead again never resumes in a fork's branch: it would only say this again
+          then_do="then carry on there by hand (cd to it and run claude)"
+          continue
+        fi
+        wts=$(printf '%s\n' "$LIST" | awk -v b="branch refs/heads/$head" \
+               '/^worktree /{n++; w=substr($0,10)} $0==b {print n "\t" w}')
+        wt=$(printf '%s\n' "$wts" | awk -F'\t' '$1 > 1 {print $2}')
+        if [ -n "$wt" ]; then
           found="$found$wt	$head	$url
 "
-        elif [ -n "$head" ]; then
+        elif [ -n "$wts" ]; then
+          howto="$howto
+  ($head is checked out in the main checkout: git won't check it out twice) git -C $(ws_quote "$REPO") switch $(ws_quote "$DEFAULT") && git -C $(ws_quote "$REPO") worktree add $(ws_quote "$WT_DIR/$S_KEY-$(ws_slugify "$head")") $(ws_quote "$head")"
+        else
           howto="$howto
   git -C $(ws_quote "$REPO") fetch origin $(ws_quote "$head") && git -C $(ws_quote "$REPO") worktree add $(ws_quote "$WT_DIR/$S_KEY-$(ws_slugify "$head")") $(ws_quote "$head")"
         fi
-      done <<< "$named"
+      done <<< "$own"
       found=$(printf '%s' "$found" | sed '/^$/d' | sort -u)
       case $(printf '%s\n' "$found" | sed '/^$/d' | wc -l | tr -d ' ') in
         0) held "an open pull request names it: $urls" \
              "Its branch has no worktree on this Mac. To carry on there, check it out:$howto
-then open $BEAD again. Or close that pull request first." noforce ;;
+$then_do. Or close that pull request first." noforce ;;
         1) RESUME=1
            RESUME_WT=$(printf '%s' "$found" | cut -f1)
            RESUME_BRANCH=$(printf '%s' "$found" | cut -f2)
@@ -205,6 +234,12 @@ then open $BEAD again. Or close that pull request first." noforce ;;
 Carry on in the right one (cd to it and run claude --continue), or close the others first." noforce ;;
       esac
     fi
+  fi
+  # 1, refused now: in progress in another worktree, unless it is the one this resume carries on in
+  if [ -n "$HELD_IN" ] && ! { [ "$RESUME" = 1 ] \
+       && [ "$(cd "$HELD_IN" && pwd -P)" = "$(cd "$RESUME_WT" && pwd -P)" ]; }; then
+    held "it is in progress in the worktree $HELD_IN." \
+         "Carry on there (cd to it and run claude), or end that session first (end-session $HELD_IN)."
   fi
   if [ "$RESUME" = 1 ]; then
     # A Claude session open in it already: a second one would share (and fork) its conversation.
@@ -216,6 +251,23 @@ Carry on in the right one (cd to it and run claude --continue), or close the oth
       *) held "$RESUME_URL is on $RESUME_BRANCH, with a worktree here, but whether a Claude session is open in it can't be told: $live" \
               "Carry on there by hand: cd $(ws_quote "$RESUME_WT") && claude --continue" noforce ;;
     esac
+    # Another bead in progress there: the worktree is that bead's, whatever the title says (wb-cq1).
+    # Asked in the store's own folder, as end-session asks it.
+    store=$(ws_store_dir "$(cd "$S_ROOT" && pwd -P)" "$REPO")
+    # stderr apart: a warning on a good read must not read as a holder's id
+    herr=$(mktemp)
+    holders=$("$WB_HOME/bin/wb-backlog" claimed "$(dirname "${store:-$S_ROOT/.beads}")" "$RESUME_WT" --in-progress 2>"$herr") \
+      && hrc=0 || hrc=$?
+    hmsg=$(cat "$herr"); rm -f "$herr"
+    if [ "$hrc" != 0 ]; then
+      held "$RESUME_URL is on $RESUME_BRANCH, with a worktree here, but which bead holds that worktree can't be told: ${hmsg:-wb-backlog exit $hrc}" \
+           "Carry on there by hand: cd $(ws_quote "$RESUME_WT") && claude --continue" noforce
+    fi
+    others=$( { printf '%s\n' "$holders" | grep -vxF "$BEAD" || true; } | sed '/^$/d' | tr '\n' ' ')
+    if [ -n "$others" ]; then
+      held "$RESUME_URL is on $RESUME_BRANCH, but its worktree $RESUME_WT is ${others% }'s (in progress there)." \
+           "If that pull request is $BEAD's work, finish ${others% } or set it back to open first, then open $BEAD again." noforce
+    fi
     WORKTREE=$RESUME_WT; BRANCH=$RESUME_BRANCH
     echo "→ $RESUME_URL names $BEAD and its branch $BRANCH is checked out at $WORKTREE: carrying on there"
   fi
@@ -226,9 +278,21 @@ Carry on in the right one (cd to it and run claude --continue), or close the oth
     export WB_SPACE="$S_KEY" WB_WORKTREE="$WORKTREE" WB_SOURCE="$SOURCE" WB_BRANCH="$BRANCH" WB_BEAD="$BEAD"
     cc=0
     (cd "$SOURCE" && ws_timeout "${WB_CLAIM_CHECK_TIMEOUT:-120}" sh -c "$S_CLAIM_CHECK" </dev/null) || cc=$?
-    [ "$cc" -eq 0 ] || held "the space's claim_check refused it (exit $cc; its output is above)."
+    # On a resume --force is no way out: it would skip the pull request and start from main.
+    [ "$cc" -eq 0 ] || held "the space's claim_check refused it (exit $cc; its output is above)." "" \
+      "$([ "$RESUME" = 1 ] && echo noforce)"
   fi
 fi
+
+# What a failure past this point says of the worktree. A resumed one is the pull request's, with
+# its work and conversation: never offer to remove it (wb-cq1).
+left_behind() {
+  if [ "$RESUME" = 1 ]; then
+    echo "             The worktree is the pull request's, with its work, and was left as it was (but for its .beads redirect): $WORKTREE" >&2
+  else
+    echo "             The worktree is at $WORKTREE; remove it with: end-session --force $WORKTREE" >&2
+  fi
+}
 
 # ---- create (a resumed worktree exists already: the pull request's, found above)
 if [ "$RESUME" = 0 ]; then
@@ -268,14 +332,14 @@ if [ -n "$STORE" ]; then
     if ! FOUND=$(ws_bd_store "$PROJECT"); then
       echo "new-session: couldn't tell which bead store bd uses in $PROJECT ('bd where --json' failed or was slow)," >&2
       echo "             so this session's bead writes might not reach $STORE." >&2
-      echo "             The worktree is at $WORKTREE; remove it with: end-session --force $WORKTREE" >&2
+      left_behind
       echo "             then try again, or skip this check with WB_SKIP_STORE_CHECK=1." >&2
       exit 1
     fi
     if [ "$FOUND" != "$STORE" ]; then
       echo "new-session: bd in the worktree uses $FOUND, not $STORE:" >&2
       echo "             this session's bead writes would go to a store nobody else sees." >&2
-      echo "             The worktree is at $WORKTREE; remove it with: end-session --force $WORKTREE" >&2
+      left_behind
       exit 1
     fi
   fi
@@ -312,7 +376,7 @@ if [ -n "$BEAD" ]; then
      </dev/null >/dev/null); then
     echo "new-session: couldn't claim $BEAD (bd update --claim failed or was slow; someone else may hold it)," >&2
     echo "             so the session doesn't start: no one else could see it was building $BEAD." >&2
-    echo "             The worktree is at $WORKTREE; remove it with: end-session --force $WORKTREE" >&2
+    left_behind
     echo "             then try again." >&2
     exit 1
   fi

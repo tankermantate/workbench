@@ -173,6 +173,14 @@ cat > "$FAKE_BD_DIR/stdout" <<'EOF'
   "notes":"Branch: feat/a (worktree at /x/wt)"}]
 EOF
 assert_eq "claimed: two beads name the worktree, the newest update wins" "$("$WB" claimed "$T/store" /x/wt)" "bee-new"
+# --in-progress (new-session's resume, wb-cq1): every in-progress bead claimed there, not just the newest
+assert_eq "claimed --in-progress: each one, oldest first" "$("$WB" claimed "$T/store" /x/wt --in-progress | tr '\n' ' ')" "bee-old bee-new "
+out="$("$WB" claimed "$T/store" /x/none --in-progress)"; rc=$?
+assert_eq "claimed --in-progress: none is no error" "$rc:$out" "0:"
+echo 1 > "$FAKE_BD_DIR/rc"; echo "Error: dolt exploded" > "$FAKE_BD_DIR/stderr"
+"$WB" claimed "$T/store" /x/wt --in-progress >/dev/null 2>&1; rc=$?
+assert_eq "claimed --in-progress: a store bd can't read exits 3 (not 'none')" "$rc" "3"
+rm -f "$FAKE_BD_DIR/rc" "$FAKE_BD_DIR/stderr"
 
 # new-session's link also rides in the bead's metadata, which a notes rewrite (bd update --notes) can't drop
 reset_bd

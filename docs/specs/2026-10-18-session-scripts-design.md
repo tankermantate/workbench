@@ -73,21 +73,32 @@ listing the space keys.
    and a cloud run claims by opening a pull request, which bd can't see. Refused with exit 1,
    before anything is made, naming the holder and `new-session <id> --force`, when:
    - the bead is `in_progress` and claimed in another worktree (`worktree_of`: the `wb_worktree`
-     link, else the last claim note) that still exists. One that's gone is a session that ended
-     with the work unfinished, so carrying on is allowed. In progress with no worktree recorded
-     only notes it;
+     link, else the last claim note) that still exists, unless that is the worktree a resume
+     (below) carries on in: opening a bead again after a resume resumes again (wb-cq1). One that's
+     gone is a session that ended with the work unfinished, so carrying on is allowed. In progress
+     with no worktree recorded only notes it;
    - an open pull request names the bead id (not a child `<id>.N` or a longer id) in its title or
      body, other than one on this branch. Only for a GitHub origin (`WB_PR_CHECK=1` forces it, `0`
      skips it). `gh` is optional: when it is missing or `gh auth status` fails, the check is
      skipped with a note. A logged-in `gh` whose `gh pr list` fails or takes over 20 s
-     (`WB_GH_TIMEOUT`) refuses too. When exactly one named pull request's branch is checked out
-     in a linked worktree here (`git worktree list`; never the main checkout), that is no refusal
-     but a resume (wb-1dr): the session carries on in that worktree, on that branch, saying so,
-     unless a Claude session is open in it now (`lib/wb_live.py sessions-in`; one that can't be
-     told refuses too), since a second one would share its conversation. Two such worktrees
-     refuse, naming both. With none, the refusal gives the `git fetch` and `git worktree add` that
-     check the pull request's branch out, not `--force`, which would make an empty worktree from
-     the default branch beside the work;
+     (`WB_GH_TIMEOUT`) refuses too. A pull request is the bead's own when the id is in its title
+     or follows a closing keyword in its body (`Closes`, `Fixes`, `Resolves` and their tenses, an
+     optional colon). One that only mentions it in the body ("blocked by <id>") may be another
+     bead's, so it refuses as above, `--force` and all, and is never resumed in (wb-cq1). When
+     exactly one of the bead's own pull requests has its branch checked out in a linked worktree
+     here (`git worktree list`; never the main checkout, and never for a pull request from a fork,
+     whose branch is not the local one of that name), that is no refusal but a resume (wb-1dr):
+     the session carries on in that worktree, on that branch, saying so, unless a Claude session is
+     open in it now (`lib/wb_live.py sessions-in`; one that can't be told refuses too), since a
+     second one would share its conversation, or another bead is in progress there
+     (`wb-backlog claimed <store> <worktree> --in-progress`; a store bd can't read refuses too):
+     then the worktree is that bead's. Two such worktrees refuse, naming both. With none, the
+     refusal says how to check the branch out, not `--force`, which would make an empty worktree
+     from the default branch beside the work: `git fetch` and `git worktree add`; switching the
+     main checkout off the branch first when it is there; `git fetch origin pull/<N>/head:pr-<N>`
+     for a fork's. A resume's later refusals (the `claim_check`, the store check, a failed claim)
+     never offer `--force` or `end-session --force` either: the worktree is the pull request's,
+     with its work, and is left as it was;
    - the space's `claim_check` hook (below) exits non-zero.
 4. **Create** the worktree on the new branch. A resume skips this, and step 6: the worktree was set
    up when it was made. The beads link and the claim (naming the pull request's branch and
