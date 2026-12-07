@@ -195,6 +195,10 @@ reading the hook JSON on stdin.
     both messages carry the epic's close-out (item 5): `bd list --parent <epic> --all` and `bd show
     <epic>`, about 2s on a big store. Claude's close-out asks first for the write-back to the epic,
     as at session start. If bd can't list the children, the plain close-out stands.
+  - `bd reopen` of the bound bead while its binding is `done`, when `bd show` says it is no longer
+    closed: clear `done` (and `epic`) and return `systemMessage: "↺ <short id> reopened · this
+    session is on it again"`. That is the close-out's own step for a worktree bead closed before
+    its pull request merged, so the close after the merge gets the close-out again.
   - A claim in a session whose binding is `done`: the same ask as a different bead, saying the
     session's bead is closed and recommending start fresh (continuing here when the bead is in
     the binding's `epic`).
@@ -261,6 +265,7 @@ Plain bash tests in the usual style:
   - `bd create` without `--claim` is ignored
   - a failed tool call is ignored
   - `bd close` of the bound bead marks it done; closing a different bead doesn't
+  - close, reopen, close: the reopen clears done and the second close gives the close-out again
   - a claim after done asks, recommending fresh
   - malformed stdin or an unreadable `bd` exits 0 silently
   - prune

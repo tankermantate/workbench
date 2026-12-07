@@ -328,13 +328,24 @@ def post_tool_use(h):
     root = (b or {}).get("root") or os.environ.get("WB_SPACE_ROOT", "")
     if not root:
         return
-    claimed, closed = [], []
+    claimed, closed, reopened = [], [], []
     for verb, ids in found:
         if verb == "create-claim":
             ids = [i for i in [created_id(resp.get("stdout"))] if i]
-        (closed if verb == "close" else claimed).extend(ids)
+        {"close": closed, "reopen": reopened}.get(verb, claimed).extend(ids)
 
     msgs, ctxs = [], []
+    # the bound bead reopened (the close-out's step for a worktree bead closed before its
+    # pull request merged): the session has work again, so the close after the merge gets
+    # its close-out. Checked first, since "bd reopen x && … && bd close x" ends closed.
+    if b and b.get("done") and b["bead"] in reopened:
+        bead = ws.show(root, b["bead"])
+        if bead and bead.get("status") != "closed":
+            b["done"] = False
+            b.pop("epic", None)
+            ws.save(sid, b)
+            msgs.append(f"↺ {ws.short(b['bead'])} reopened · this session is on it again")
+
     # the bound bead closed: the session's job is done. bd show confirms it, since
     # a close bd refused (open children, say) leaves the bead as it was
     if b and not b.get("done") and b["bead"] in closed:
