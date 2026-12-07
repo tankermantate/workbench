@@ -6,4 +6,6 @@ echo "→ creating worktree (fake)"
 if [ -n "${FAKE_NS_INT:-}" ]; then kill -INT "$PPID"; exit 130; fi
 if [ -n "${FAKE_NS_RC:-}" ]; then echo "error: worktree path already exists: /x" >&2; exit "$FAKE_NS_RC"; fi
 mkdir -p "${FAKE_NS_DIR:?}"
+# FAKE_NS_RESUME: it carried on in an open pull request's worktree (wb-1dr)
+[ -z "${FAKE_NS_RESUME:-}" ] || echo "WORKTREE_RESUMED=1"
 echo "WORKTREE_DIR=$FAKE_NS_DIR"

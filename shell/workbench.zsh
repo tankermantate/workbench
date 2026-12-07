@@ -89,10 +89,12 @@ _wb_close_out() {
 
 # Runs the space's session command with --no-launch, showing its output as it
 # goes, then cds into the WORKTREE_DIR it prints last. The launcher starts
-# Claude itself so this shell is in the worktree when Claude exits.
+# Claude itself so this shell is in the worktree when Claude exits. Sets _wb_resumed=1 when
+# it carried on in an open pull request's worktree instead of making one (wb-1dr).
 _wb_session_cd() {
   setopt local_options local_traps
   local log=$tmp/session.log dir rc int=0
+  _wb_resumed=0
   # Ctrl-C stops the command (it gets SIGINT from the terminal) but not this
   # function, so it can say what may be left behind.
   trap 'int=1' INT
@@ -110,17 +112,25 @@ _wb_session_cd() {
     cd ~
     return 1
   fi
+  grep -qx 'WORKTREE_RESUMED=1' $log && _wb_resumed=1
   cd -- $dir
 }
 
 _wb_start_bead() {
+  local _wb_resumed=0
   if [[ $s[5] == 1 ]]; then _wb_session_cd $1 --space $s[7] || return 0
   else cd -- $s[3] || return 0; fi
-  _wb_claude prompt "$(_wb_prompt work-on-bead $1)" $1
+  if (( _wb_resumed )) && _wb_has_conversation; then
+    print "workbench: carrying on its conversation in ${PWD:A}."
+    _wb_claude continue "" $1
+  else
+    _wb_claude prompt "$(_wb_prompt work-on-bead $1)" $1
+  fi
 }
 
 # $1 the opening prompt (default something-new; + new space passes new-project).
 _wb_start_new() {
+  local _wb_resumed=0   # _wb_session_cd sets it; a new topic's worktree is never a resume
   if [[ $s[5] == 1 ]]; then _wb_session_cd $s[7] || return 0
   else cd -- $s[3] || return 0; fi
   _wb_claude prompt "$(_wb_prompt ${1:-something-new} -)" -

@@ -29,6 +29,8 @@ cat > "$A/.beads/fake.json" <<EOF
  {"id":"acme-b8","title":"Gh down","issue_type":"task","status":"open"},
  {"id":"acme-b9","title":"No gh","issue_type":"task","status":"open"},
  {"id":"acme-b10","title":"Logged out","issue_type":"task","status":"open"},
+ {"id":"acme-b11","title":"Resumed in its PR","issue_type":"task","status":"open"},
+ {"id":"acme-b12","title":"Two PR worktrees","issue_type":"task","status":"open"},
  {"id":"acme-b7","title":"Forced","issue_type":"task","status":"in_progress","metadata":{"wb_worktree":"$T/elsewhere"}}]
 EOF
 git -C "$A" add app .beads; git -C "$A" commit -q -m app; git -C "$A" push -q
@@ -286,6 +288,10 @@ PR='[{"number":9,"title":"[acme-b4] cloud run","body":"","headRefName":"claude/x
 out="$(WB_PR_CHECK=1 FAKE_GH_PRS="$PR" "$NS" acme-b4 --space acme --no-launch 2>&1)"; rc=$?
 assert_eq "PR names it: exit 1" "$rc" "1"
 assert_contains "PR names it: gives the link" "$out" "https://github.com/acme/app/pull/9"
+# its branch has no worktree here: say how to check it out, not --force (an empty worktree from main)
+assert_contains "PR names it, no worktree here: says to check out its branch" "$out" "worktree add"
+assert_contains "PR names it, no worktree here: ... the PR's branch" "$out" "claude/x"
+assert_not_contains "PR names it, no worktree here: no --force" "$out" "--force"
 assert_contains "PR names it: open PRs asked for" "$(cat "$FAKE_GH_LOG")" "pr list --state open"
 if [ ! -e "$W/acme-named-by-a-pr" ]; then ok "PR names it: no worktree made"; else bad "PR names it: a worktree was made"; fi
 # a child's or a longer id's PR, or this branch's own PR, doesn't hold it
@@ -306,6 +312,51 @@ assert_contains "gh logged out: says so" "$out" "open pull requests weren't chec
 : > "$FAKE_GH_LOG"
 "$NS" acme-b8 --space acme --no-launch >/dev/null 2>&1
 assert_not_contains "PR check: off for an origin that isn't GitHub" "$(cat "$FAKE_GH_LOG")" "pr list"
+
+# --- an open PR naming the bead whose branch has a worktree here (wb-1dr): carry on in it
+git -C "$A" branch -q claude/resume origin/main
+RW="$T/pr-wt"; git -C "$A" worktree add -q "$RW" claude/resume
+RW=$(cd "$RW" && pwd -P)
+PR11='[{"number":11,"title":"cloud run","body":"Closes acme-b11","headRefName":"claude/resume","url":"https://github.com/acme/app/pull/11"}]'
+: > "$FAKE_BD_LOG"; rm -f "$HOOK_OUT"
+out="$(WB_PR_CHECK=1 FAKE_GH_PRS="$PR11" "$NS" acme-b11 --space acme --no-launch 2>&1)"; rc=$?
+assert_eq "PR worktree here: resumes (exit 0)" "$rc" "0"
+assert_eq "PR worktree here: last line is its project folder" "$(printf '%s\n' "$out" | tail -1)" "WORKTREE_DIR=$RW/app"
+assert_contains "PR worktree here: tells the launcher it's a resume" "$out" "WORKTREE_RESUMED=1"
+assert_contains "PR worktree here: says so, with the PR" "$out" "https://github.com/acme/app/pull/11"
+if [ ! -e "$W/acme-resumed-in-its-pr" ]; then ok "PR worktree here: no new worktree"; else bad "PR worktree here: a new worktree was made"; fi
+assert_contains "PR worktree here: claimed there, on the PR's branch" "$(cat "$FAKE_BD_LOG")" \
+  "update acme-b11 --claim --append-notes Branch: claude/resume (worktree at $RW) --set-metadata wb_worktree=$RW"
+assert_eq "PR worktree here: beads redirect set up" "$(cat "$RW/.beads/redirect")" \
+  "$(perl -MFile::Spec -e 'print File::Spec->abs2rel($ARGV[0],$ARGV[1])' "$A/.beads" "$RW")"
+if [ ! -e "$HOOK_OUT" ]; then ok "PR worktree here: on_create not run again"; else bad "PR worktree here: on_create ran"; fi
+assert_contains "PR worktree here: says on_create was skipped" "$out" "on_create"
+# launched directly: claude --continue when the folder has a conversation, plain claude when not
+out="$(WORKBENCH_DRY_RUN=1 WB_PR_CHECK=1 FAKE_GH_PRS="$PR11" "$NS" acme-b11 --space acme 2>&1)"
+assert_contains "PR worktree here, launched: starts in it" "$out" "DRY-RUN: cd $RW/app"
+assert_not_contains "PR worktree here, no conversation: no --continue" "$out" "--continue"
+conv="$T/cfg/projects/$(printf '%s' "$RW/app" | sed 's/[^A-Za-z0-9]/-/g')"; mkdir -p "$conv"; : > "$conv/s.jsonl"
+out="$(WORKBENCH_DRY_RUN=1 WB_PR_CHECK=1 FAKE_GH_PRS="$PR11" "$NS" acme-b11 --space acme 2>&1)"
+assert_contains "PR worktree here, with a conversation: --continue" "$out" "--continue"
+# a Claude session live in it: refuse rather than put a second session in its conversation
+CFGL="$T/cfg"; mkdir -p "$CFGL/sessions"
+printf '99101 1 ttys001 login\n99102 99101 ttys001 -zsh\n99103 99102 ttys001 claude\n' > "$T/psl.out"
+printf '{"pid": 99103, "sessionId": "sid", "cwd": "%s/app", "startedAt": 1}' "$RW" > "$CFGL/sessions/99103.json"
+: > "$FAKE_BD_LOG"
+out="$(FAKE_PS_OUT="$T/psl.out" CLAUDE_CONFIG_DIR="$CFGL" WB_PR_CHECK=1 FAKE_GH_PRS="$PR11" "$NS" acme-b11 --space acme --no-launch 2>&1)"; rc=$?
+assert_eq "PR worktree with a live session: exit 1" "$rc" "1"
+assert_contains "PR worktree with a live session: says a session is open there" "$out" "session is open"
+assert_not_contains "PR worktree with a live session: not claimed" "$(cat "$FAKE_BD_LOG")" "--claim"
+rm -f "$CFGL/sessions/99103.json"
+# two named PRs with a worktree each: can't pick one
+git -C "$A" branch -q claude/other origin/main
+RW2="$T/pr-wt2"; git -C "$A" worktree add -q "$RW2" claude/other
+PR12='[{"number":12,"title":"acme-b12 one","body":"","headRefName":"claude/resume","url":"u12"},
+ {"number":13,"title":"acme-b12 two","body":"","headRefName":"claude/other","url":"u13"}]'
+out="$(WB_PR_CHECK=1 FAKE_GH_PRS="$PR12" "$NS" acme-b12 --space acme --no-launch 2>&1)"; rc=$?
+assert_eq "two PR worktrees: exit 1" "$rc" "1"
+assert_contains "two PR worktrees: names both" "$out" "$RW2"
+git -C "$A" worktree remove --force "$RW2"
 
 # --- the space's own claim_check, with the bead and branch
 out="$(CC_RC=1 "$NS" acme-b6 --space acme --no-launch 2>&1)"; rc=$?
