@@ -2,7 +2,7 @@
 # Source it at the END of ~/.zshrc. Spec: docs/specs/2026-10-16-launcher-design.md
 #
 # Helpers below read two locals of the caller (_wb_main) through zsh's dynamic
-# scoping: `s` (the chosen space's 14 fields, as printed by wb-spaces) and
+# scoping: `s` (the chosen space's 15 fields, as printed by wb-spaces) and
 # `tmp` (this launch's scratch dir).
 
 typeset -g WORKBENCH_HOME=${${(%):-%x}:A:h:h}
@@ -46,7 +46,9 @@ _wb_claude() {
   cmd+=(claude)
   # Without the hooks the session still starts; it just won't know its bead.
   js=$($WORKBENCH_HOME/bin/wb-session-hook settings-file 2>/dev/null) && cmd+=(--settings $js)
-  [[ $s[10] == 1 ]] || cmd+=(--dangerously-skip-permissions)
+  # auto mode: routine actions run unprompted, risky ones (deploys, force pushes, sends) are still
+  # stopped. A safe space asks for every action, whatever the account's default mode.
+  if [[ $s[10] == 1 ]]; then cmd+=(--permission-mode manual); else cmd+=(--permission-mode auto); fi
   if [[ $1 == continue ]]; then cmd+=(--continue); else cmd+=($2); fi
   # Terminal learns the folder from a precmd hook, which won't run again until
   # Claude exits. Tell it now, so Cmd-T opens a tab here and not in ~.
@@ -332,7 +334,7 @@ _wb_menu() {
   local -a pickable f
   for line in "${(@f)$(<$file)}"; do
     f=("${(@ps:\t:)line}")
-    if [[ $f[1] == (sep|msg) ]]; then
+    if [[ $f[1] == (hdr|sep|msg) ]]; then
       print -r -- "      ${(j: :)f[col,-1]}"
     elif [[ $f[1] != q ]]; then
       pickable+=($line)
@@ -394,13 +396,16 @@ _wb_screen_spaces() {
 # Screen 2. Prints the chosen line (kind, id, worktree, …); returns 1 to leave.
 # fzf can only search the text it shows, so wb-ui does the search (titles and
 # descriptions, every word then some, highlighted) and fzf reloads on each
-# keystroke. --ansi strips the highlights from the chosen line.
+# keystroke. --ansi strips the highlights from the chosen line. wb-ui's first line is
+# the hdr row (open tasks, the 30-day flow): --header-lines=1 keeps it on top, unpickable,
+# and re-reads it on each reload. The keys and the marks' legend sit in --header, not
+# --footer, which older fzf rejects.
 _wb_screen_work() {
   local i=$1 ui=$WORKBENCH_HOME/bin/wb-ui line rc
   if [[ -n ${WB_TEST_PICK_WORK-} ]] || _wb_use_fzf; then
     line=$("$ui" render-work $tmp $i | _wb_fzf "${WB_TEST_PICK_WORK-}" \
-      --delimiter=$'\t' --with-nth=4,5 --disabled --ansi --no-sort --layout=reverse \
-      --prompt="$s[1] › " --header='type to search titles and descriptions · ctrl-r: re-read · esc: plain shell' \
+      --delimiter=$'\t' --with-nth=4,5 --disabled --ansi --no-sort --layout=reverse --header-lines=1 \
+      --prompt="$s[1] › " --header=$'type to search titles and descriptions · enter: start a session · ctrl-r: re-read · esc: plain shell\n○ to do · ◐ in progress · ⊘ blocked · ! to decide' \
       --preview="${(q)WORKBENCH_HOME}/bin/wb-backlog preview ${(q)tmp}/snapshot.json {2} {q}" \
       --preview-window=right,50%,wrap \
       --bind "change:reload(${(q)ui} filter-work ${(q)tmp} $i {q})" \
@@ -473,10 +478,20 @@ _wb_main_bead() {
 
 # The start screen. Type `launch` any time, or `launch <bead-id>` to skip the screens. Never
 # exits the shell: q, Esc, Ctrl-C and errors all end at a normal prompt.
+# A tab Terminal opened in a deleted folder (a worktree removed under the tab it came from, wb-0im):
+# zsh's $PWD is then "." or the old path, and every bash helper run from it prints getcwd errors.
+_wb_leave_deleted() {
+  [[ $PWD == /* && -d $PWD ]] && return 0
+  cd ~
+  (( $+functions[update_terminal_cwd] )) && update_terminal_cwd
+  return 0
+}
+
 launch() {
   emulate -L zsh
   setopt local_traps
   local tmp
+  _wb_leave_deleted
   tmp=$(mktemp -d "${TMPDIR:-/tmp}/workbench.XXXXXX") || return 0
   {
     if [[ -n ${1-} ]]; then _wb_main_bead $tmp $1; else _wb_main $tmp; fi
@@ -525,7 +540,7 @@ _wb_autolaunch_blockers() {
 _wb_first_prompt() {
   emulate -L zsh
   add-zsh-hook -d precmd _wb_first_prompt
-  _wb_autolaunch_blockers && { _wb_restore_claimed || _wb_open_claimed || { _wb_restore_offer; launch } }
+  _wb_autolaunch_blockers && _wb_leave_deleted && { _wb_open_claimed || _wb_restore_claimed || { _wb_restore_offer; launch } }
 }
 
 # After a restart, offers to bring back the sessions that were open before it.
@@ -559,15 +574,17 @@ _wb_restore_claimed() {
   $WORKBENCH_HOME/bin/wb-restore exec ${line#*$'\t'}
   return 0
 }
-# A tab wb-open opened takes the bead it queued and starts a session on it, through the
-# same launch <bead-id> a person would type. Returns 1, so the launcher starts, when none is queued.
+# A tab wb-open opened takes the bead queued for it (the ticket names this tab's tty) and starts a
+# session on it, through the same launch <bead-id> a person would type. First, before wb-restore's
+# queue: a bead addressed to this tab is this tab's. Returns 1, so the launcher starts, when none is.
 _wb_open_claimed() {
   emulate -L zsh
-  local id
-  # glob first: no python at every new tab while the queue is empty
-  local -a queued=(${WB_OPEN_DIR:-$HOME/.local/state/workbench/open}/queue/*.json(N[1]))
+  local id q=${WB_OPEN_DIR:-$HOME/.local/state/workbench/open}/queue
+  [[ $TTY == /dev/* ]] || return 1
+  # glob first: no python at every new tab unless a ticket is for this tab or still being addressed
+  local -a queued=($q/*-${TTY:t}.json(N[1]) $q/*.pending(N[1]))
   (( $#queued )) || return 1
-  id=$($WORKBENCH_HOME/bin/wb-open claim 2>/dev/null) || return 1
+  id=$($WORKBENCH_HOME/bin/wb-open claim $TTY 2>/dev/null) || return 1
   launch $id
   return 0
 }

@@ -110,10 +110,12 @@ assert_contains "and says so" "$out" "up to date"
 # a schedule that was installed stays installed
 : > "$T/install.log"
 mkdir -p "$T/agents"; : > "$T/agents/workbench.groom.plist"
-echo "- more" >> "$P/CHANGELOG.md"; git -C "$P" commit -q -am "unreleased fix"; git -C "$P" push -q origin main
+mkdir -p "$P/changes"; printf -- '- A fix not yet in a release.\n' > "$P/changes/2026-11-25-a-fix.md"
+git -C "$P" add -A && git -C "$P" commit -q -m "unreleased fix"; git -C "$P" push -q origin main
 out=$(WB_LAUNCH_AGENTS_DIR="$T/agents" "$U" 2>&1)
 assert_not_contains "a schedule there: re-installed with it" "$(cat "$T/install.log")" "--no-schedule"
 assert_contains "commits past the release: still says it pulled" "$out" "0.2"
+assert_contains "commits past the release: shows the changes/ fragments that came with them" "$out" "- A fix not yet in a release."
 
 # the launcher's first screen carries the notice; no other screen does
 rm -f "$cache"

@@ -19,7 +19,7 @@ worktrees     = true
 space_key     = "acme"              # new-session/end-session call this space by it
 claude_config = "~/.claude-acme"    # optional: a non-default Claude profile
 protocol      = "docs/PROTOCOL.md"  # optional: read first in every session
-# safe        = true                # keep Claude's permission prompts on
+# safe        = true                # ask before every action (otherwise: auto mode)
 # color       = "purple"            # red orange yellow green blue purple brown: tab titles, status line
 # The grooming judge gets only a short env allowlist; add what this account needs, with values
 # (not PATH or CLAUDE_CONFIG_DIR):
@@ -30,6 +30,7 @@ protocol      = "docs/PROTOCOL.md"  # optional: read first in every session
 # on_create   = "~/.config/workbench/hooks/acme-setup"      # after the worktree is made
 # before_end  = 'test -f ~/.local/state/acme-ok/$WB_SHA'    # end-session refuses if this fails
 # after_end   = '~/.config/workbench/hooks/acme-cleanup'    # after removal, in WB_SOURCE; a failure only warns
+# claim_check = 'python3 -I scripts/claim-check.py "$WB_BEAD" --branch "$WB_BRANCH"'  # new-session refuses the bead unless it exits 0
 # session_cmd = "my-session"        # default: workbench's own bin/new-session
 
 # One entry per folder; sessions start in the folder itself.

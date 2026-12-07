@@ -126,10 +126,14 @@ changes or isn't on a branch. `wb-update --version` prints the installed version
   progress (with how many have sat untouched over a week). A group's spaces sit under one
   heading; folders with no task list are listed together at the end. Grooming's news (a run to
   review, a strategy session due) has its own rows under PLANNING; choosing one opens that space.
-- **`✦ more: …`** (after your spaces on the first screen) holds the commands about workbench as a whole:
-  `+ new space`, `✦ open tabs`, `✦ tidy worktrees` (`wb-tidy`), `✦ health check` (`wb-doctor`)
-  and `✦ update` (`wb-update`). esc or `← back` returns to your spaces.
-- **`+ new space`** starts a project in a new folder, sized to what it is. *An idea or notes* gets
+- **`wb-next`:** what's ready after a bead closes: the ready beads in its epic, then the space's
+  other ready beads, each by full id. A session runs it when its bead closes and shows you the
+  list; say "open <id>" to start one in a new tab.
+- **`✦ more: …`** (the last row of the first screen) holds the commands about workbench as a whole:
+  `New space`, `All open tabs`, `Clean up finished work` (`wb-tidy`), `Check my setup`
+  (`wb-doctor`), `Update workbench` (`wb-update`) and `Sync the roadmap page` (`wb-roadmap sync`),
+  each described by what it does for you. esc or `← back` returns to your spaces.
+- **`New space`** starts a project in a new folder, sized to what it is. *An idea or notes* gets
   git and a backlog in one of your glob spaces (or its own space when you have none), with no
   branches. *A tool for me* gets its own space under `~/dev`, a branch per task, and a CLAUDE.md
   that tells Claude how work is done there: commit when a bead closes, then fast-forward `main` on
@@ -139,15 +143,22 @@ changes or isn't on a branch. `wb-update --version` prints the installed version
   (`--json` to make one without asking). An existing folder is `wb-setup`'s job.
 - **A bead already claimed in a worktree:** the launcher offers to resume it there
   (`claude --continue`).
-- **Labels the work screen reads:** `wave:1` and `wave:2` put a bead under NOW and NEXT;
-  `icebox` puts it in a last section and out of the open count, whatever its wave. A claimed bead
-  untouched for over 7 days shows `idle 23d`, so a forgotten session stands out.
+- **Labels the work screen reads:** `wave:1` and `wave:2` put a bead under *this week* and *up
+  next*; `icebox` puts it in a last section, *someday*, and out of the open count, whatever its
+  wave. A claimed bead untouched for over 7 days shows `untouched 23d`, so a forgotten session
+  stands out.
+- **Rows:** each row is a bead's title, then its epic, dim; the id and the rest are in the detail
+  pane. Priority shows only through the order, except P0, which says `urgent`.
 - **Blocked beads:** a bead with an open blocker (`bd dep add`, or `add_dependency` from Claude)
-  is marked `⊘` (a claimed one keeps `◐`) and ends with `blocked by 4, 1`. Its detail pane lists
-  each open blocker under `blocked by:`, and the beads waiting on it under `blocks:`.
-- **Start here:** beads flagged `attention` (due soon, or neglected and protected) come first, up to five then `+N more need attention`, shown even in a short backlog; a long backlog then opens with its top three ready beads and why each was picked
-  (a fresh claim, NOW/NEXT, priority, a "Done when" line, what it unblocks), then how many beads
-  were created and closed in the last 30 days.
+  is marked `⊘` (a claimed one keeps `◐`) and ends with what it waits on (`waits on Setup`, or
+  `waits on 2 tasks`). Its detail pane lists each open blocker under `blocked by:`, and the beads
+  waiting on it under `blocks:`.
+- **To decide, then start here:** every bead flagged `attention` (due soon, or neglected and
+  protected) comes first, under *to decide*, ending with what to decide; a long backlog then has
+  *start here*, its top three ready beads and why each was picked (a fresh claim, this week / up
+  next, a "Done when" line, what it unblocks). Each bead shows once: the sections after skip the
+  ones already shown. The header line counts open beads and those added and done in the last 30
+  days.
 
 It stays closed inside Claude, in a nested shell, in an IDE's terminal (only Apple Terminal and
 terminals listed in `[launcher].terminals` count), and when `WORKBENCH_NO_LAUNCH=1` is set.
@@ -165,7 +176,11 @@ end-session [<worktree>]           # remove it by hand (the launcher does it whe
 ```
 
 `new-session` fetches, branches from the default branch, points the worktree at the space's bead
-store, runs the space's `on_create` hook, claims the bead and starts Claude.
+store, runs the space's `on_create` hook, claims the bead and starts Claude. It first refuses a bead
+someone else is already building, before making anything: one in progress in another worktree that
+still exists, one an open pull request names (on a GitHub origin, when `gh` is logged in; a cloud
+run claims a bead that way, and bd can't see it), or one the space's `claim_check` refuses. `--force` starts anyway. A
+claim that fails stops the session too, since no one else could see it was building the bead.
 
 When Claude exits in a session the launcher started, the launcher runs `end-session --if-merged`
 on the worktree, so you don't have to: a branch that is merged, with its bead closed, goes (worktree
@@ -175,7 +190,8 @@ conversation. Worktrees whose pull request merges after you've left show up on t
 screen as `✦ 2 finished worktrees, tidy?`, which runs `wb-tidy`.
 
 `end-session` refuses while the worktree has uncommitted or unpushed work, while the space's
-`before_end` hook fails, or when no space in your config claims the repo (`--no-space` goes ahead
+`before_end` hook fails, while a Claude session is open in it (the launcher removes it when that
+session exits), or when no space in your config claims the repo (`--no-space` goes ahead
 anyway). `--force` skips those checks and keeps the branch. A merged branch is deleted; an
 unmerged one is kept. A branch squash-merged through a pull request counts as merged when `gh`
 says the pull request's head is the worktree's HEAD, so a squash merge needs no `--force`. Either way it appends a note to the session's bead saying what happened,
@@ -248,8 +264,8 @@ A session the launcher (or `new-session`) starts knows which bead it's on:
   step), working, and nothing pending. Plain shells and sessions with no bead are labelled, not
   dropped. It only reads, in about a second; a bead store that doesn't answer within 2s
   (`WB_TABS_BD_TIMEOUT`) says so on its rows. The launcher has it too, as
-  `✦ open tabs` under `✦ more`, where it's a list: Enter or a double-click goes to that tab (Apple Terminal), and esc brings you back. The first screen also shows a yellow
-  `N tabs` under WAITING ON YOU on each space, and `N tabs waiting for you` on `✦ more`.
+  `All open tabs` under `✦ more: …`, where it's a list: Enter or a double-click goes to that tab (Apple Terminal), and esc brings you back. The first screen also shows a yellow
+  `N tabs` under WAITING ON YOU on each space, and `N tabs waiting for you` on `✦ more: …`.
 - **A bell on the tab that needs you:** add `"preferredNotifChannel": "terminal_bell"` to
   `settings.json` in each Claude config dir. Claude Code then rings the terminal bell when a session
   finishes or pauses for permission while you're away, and Apple Terminal shows it on that tab.
@@ -332,7 +348,7 @@ and it sees that account's spaces instead. Claude can file, refine and link bead
 close, claim or defer them, can't change grooming's labels (`wave:1`, `wave:2`, `icebox`,
 `attention`), and can't lower a protected bead's priority.
 
-Claude can also start a new project there, as `+ new space` does in the launcher: tell it the
+Claude can also start a new project there, as `New space` does in the launcher: tell it the
 name and whether it's an idea or a tool. It goes in `~/dev` (or your area, for an idea) on the
 account Desktop is signed in as, never at a path the chat picks; when workbench can't tell which
 `claude_config` that account is, it refuses and points you to the terminal.
@@ -355,7 +371,7 @@ wb-roadmap sync [SPACE]   # a Claude session: publish the page the first time, a
 wb-roadmap url            # the page's link for this account
 ```
 
-The launcher has it under `✦ more` as `✦ sync roadmap page`. The page shows the spaces of the
+The launcher has it under `✦ more: …` as `Sync the roadmap page`. The page shows the spaces of the
 account the session runs as (`SPACE` picks a space's `claude_config`). Changes from the page keep
 the same rules as Claude Desktop. A bead that changed on the Mac since the page last synced keeps
 the Mac's version, and the page says the change wasn't applied. The page holds a copy of the tasks
@@ -374,13 +390,14 @@ never in this repo. `spaces.example.toml` documents every key. In short:
 | `worktrees`, `space_key` | Sessions get their own worktree; `new-session <key>` names the space. |
 | `claude_config` | A non-default Claude profile (`CLAUDE_CONFIG_DIR`) for this space. |
 | `protocol` | A file every session in this space reads first. |
-| `safe` | Keep Claude's permission prompts on. |
+| `safe` | Ask before every action. Otherwise sessions start in Claude Code's auto mode: routine actions run unprompted, risky ones are still stopped. |
 | `color` | `red`, `orange`, `yellow`, `green`, `blue`, `purple` or `brown`: the space's colour in tab titles and the status line (see `wb-statusline-space`). |
 | `folder_colors` | A glob space only: colours for some of its folders, like `{ alpha = "red" }`; the rest keep its `color`. |
 | `[launcher]` `update_check` | `false`: never look for a new version (see [What runs on its own](#what-runs-on-its-own)). |
 | `judge_env` | Variables the grooming judge needs beyond its allowlist (a proxy, Bedrock), with their values. |
 | `gh_account` | The `gh` account to switch to before fetching, and the one `end-session` and `wb-tidy` ask GitHub as whether a pull request squash-merged a branch. |
 | `on_create`, `before_end` | Hooks: one-line shell commands, run in the worktree with `WB_SPACE`, `WB_WORKTREE`, `WB_PROJECT`, `WB_SOURCE`, `WB_BRANCH`, `WB_BEAD` set, and `WB_SHA` for `before_end`. Keep private setup scripts in `~/.config/workbench/hooks/`. |
+| `claim_check` | Hook run by `new-session` before it makes anything for a bead, in the main checkout's project folder, with `WB_SPACE`, `WB_WORKTREE` (not made yet), `WB_SOURCE`, `WB_BRANCH`, `WB_BEAD` set. Any exit but 0 refuses the bead (`--force` skips it), so a "couldn't check" refuses too. For a repo's own rule about who is building what. |
 | `after_end` | Hook run by `end-session` right after the worktree is removed, on every path including `--force`, in the main checkout's project folder (the worktree is gone), with the same variables. For cleanup outside the folder. A failure or a 60 s hang only warns. |
 
 **Long commands run in the background.** Sessions the launcher starts run `wb-ship` as a background
@@ -410,9 +427,11 @@ Changes go through pull requests: work on a branch (the launcher gives each sess
 worktree), push it and open a pull request. GitHub runs `tests/run.sh` on macOS for every pull
 request, and `main` only takes a merge with green tests.
 
-Releasing: in a pull request, bump `VERSION` (`X.Y`) and add a `## X.Y — <date>` section to the top
-of `CHANGELOG.md` saying what changed for users (a test keeps the two in step). Once it's merged,
-tag the merge and push the tag: `git tag vX.Y <sha> && git push origin vX.Y`. Within a day every
+Each pull request says what changed for users in its own `changes/<YYYY-MM-DD>-<slug>.md` (one
+bullet, in `CHANGELOG.md`'s voice) and never edits `CHANGELOG.md`, so parallel pull requests don't
+conflict. Releasing: in a pull request, run `scripts/release X.Y`, which bumps `VERSION` and folds
+the fragments into a `## X.Y — <date>` section at the top of `CHANGELOG.md` (a test keeps the two
+in step). Once it's merged, tag the merge and push the tag: `git tag vX.Y <sha> && git push origin vX.Y`. Within a day every
 launcher on an older version shows the notice.
 
 Designs and plans are in `docs/specs/` and `docs/plans/`.

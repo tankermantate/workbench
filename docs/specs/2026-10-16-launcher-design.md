@@ -71,43 +71,66 @@ you are working before deciding what to do in it.
   that space's work screen, where the review and strategy rows start the session.
 - Headings are `sep` rows: choosing one shows screen 1 again. The restart line shows only when a
   restart is due (`wb-health --notice`).
-- `✦ more…`, after the spaces, opens a submenu of workbench-wide commands (`+ new space`,
-  `✦ open tabs`, tidy, health check, update); esc or `← back` comes back here. It starts nothing
-  unless `+ new space` does, so it doesn't change the space-first order. `✦ open tabs` shows
+- `✦ more: …` (`✦ more…` until wb-4j1.1), after the spaces, opens a submenu of workbench-wide commands (`New space`,
+  `All open tabs`, clean up, check my setup, update, sync the roadmap page); esc or `← back` comes
+  back here. It starts nothing unless `New space` or the sync does, so it doesn't change the
+  space-first order. `All open tabs` shows
   `wb-tabs` and comes back to the submenu. Specs: `2026-11-05-tabs-view-design.md`,
   `2026-11-21-new-space-design.md` (which moved `✦ open tabs` there).
 
 ### Screen 2: work
 
 ```
- Acme  ›  ✦ something new
-         ── start here ──
-         ◐ m7d1  P1  Reconcile the mill's July statement  resume · P1
-         ○ k7m2  P1  Supplier invoices arrive without a purchase order number  NOW · P1 · shape first
-         ○ q4n8w P1  Customer portal must show the promised delivery date …  NEXT · P1 · unblocks 2
-         last 30 days: +74 · 244 created, 170 closed
-         ── NOW ──
-         ○ k7m2  P1  Supplier invoices arrive without a purchase order number
-         ── NEXT ──
-         ○ q4n8w P1  Customer portal must show the promised delivery date …
-         ── everything else ──
-         ◐ m6c3  P2  Import supplier refs  idle 23d
+ Acme ›
+   type to search titles and descriptions · enter: start a session · ctrl-r: re-read · esc: plain shell
+   ○ to do · ◐ in progress · ⊘ blocked · ! to decide
+         412 open tasks · last 30 days: 244 added, 170 done
+         ✦ something new
+ ── to decide · 1 ──
+         ! Sign off the 2027 store terms                       Store terms           draft is ready for your approval
+ ── start here ──
+         ◐ Reconcile the mill's July statement                 Bookkeeping           in progress
+         ○ Supplier invoices arrive without a purchase order…  Getting paid          this week · shape first
+         ○ Customer portal must show the promised delivery…    Customer portal       up next · unblocks 2
+ ── this week · 6 ──
+         ○ Close November's books                              Bookkeeping           urgent
+ ── up next · 15 ──
+         ⊘ Turn on refund webhooks                             Getting paid          waits on Deploy the API
+ ── everything else · 310 ──
+         ◐ Import supplier refs                                                      untouched 23d
          …
-         ── icebox ──
-         ○ t9w1  P3  OCR the paper invoices
+ ── someday · 80 ──
+         ○ OCR the paper invoices
 ```
 
-- **Each row names its epic** (added 2026-10-22): between the priority and the title, a dim column
+- **Plain words, titles first** (changed 2026-12-05, wb-4j1.2; canvas frame "A space's work"): the
+  sections read *to decide*, *start here*, *this week* (`wave:1`), *up next* (`wave:2`),
+  *everything else* and *someday* (`icebox`), each with its count. A row is its mark, its title
+  (cut to 50 with `…` where epics need a column after it), its epic, dim, then its tags, dim: no
+  short id (the preview leads with it, and a search shows it) and no `P<n>`; priority is the
+  order, except P0, which says `urgent`. **Each bead shows once:** the flagged and the picks are
+  left out of the sections after them. The open count and the 30-day flow are the list's first
+  line, which fzf holds as its header (`--header-lines=1`, re-read on every reload); the keys and
+  the marks' legend are fzf's `--header`, not a footer, which older fzf rejects. The numbered menu
+  shows the same lines.
+- **Each row names its epic** (added 2026-10-22; after the title since 2026-12-05): a dim column
   of fixed width (20) holds the bead's direct parent's title, a leading "EPIC:" dropped and a long
   one cut with `…`. Urgency stays the order; the column is so the most urgent work in one epic can
-  be found without scrolling the whole list. A space with no epics gets no column, and ids pad to
-  the longest, so a sub-epic's child (`abcd.12`) doesn't push the columns out of line.
+  be found without scrolling the whole list. A space with no epics gets no column, and titles pad
+  to the longest (at most 50), so the column lines up.
 - **Type to search** every live bead in the space by short id, title, parent's title and description, ignoring case. A word
   of 1-2 letters matches only whole or as a plural ("po": "PO", "POs"); a longer word matches from
   the start of a word ("fab": "fabric"). A count line comes first, then the beads matching every
   word, then (below a divider) those matching some. Within each, beads with more of the words in
   the title come first, then the order above. Matched words are highlighted in the list and the
-  preview. wb-ui does the matching (`lib/wb_search.py`, shared with the preview), because fzf can
+  preview. While searching (since 2026-12-06, wb-bui) every row leads with its short id, dim and
+  in a column, so a match on the id shows why. A query that is a bead's id, full (`wb-alz.6`, as
+  `wb-next` prints it) or short (`alz.6`), shows just that bead, its id highlighted: as words it
+  would be the space's prefix and a digit, which half the backlog matches. Words never match the
+  full id, for the same reason. A short id that is also one word (`fix`, or an epic's `kvx`;
+  since 2026-12-06, wb-50p) leads with that bead, then, below a divider, the other beads it
+  matches (the word in their text, the epic's children by their ids): typing it hides none of
+  them. The preview of a bead found by its id highlights the id, not the query's pieces. wb-ui does the matching (`lib/wb_search.py`, shared with the preview), because fzf can
   only search what it shows. The space screen uses fzf's exact, case-insensitive match.
 - **The preview pane** shows the highlighted bead's description, its parent epic and its labels,
   then (added 2026-11-17) `blocked by:` with each open blocker (id, title, status) and `blocks:`
@@ -122,8 +145,8 @@ you are working before deciding what to do in it.
     account (`<config>/projects/<real path, non-alphanumerics as ->/*.jsonl`), `--continue` would
     only fail, so it starts a fresh session on the bead with the work-on-bead prompt and says so.
   - If it doesn't, the claim is stale, and the launcher shows that rather than guessing.
-- **Blocked beads are marked `⊘`** (added 2026-11-17) and end their row with a dim `blocked by
-  4, 1` (short ids). A blocker is open if bd returned it and it isn't closed: bd leaves closed
+- **Blocked beads are marked `⊘`** (added 2026-11-17) and end their row with a dim `waits on
+  <its blocker's title>`, or `waits on N tasks` for several (until 2026-12-05, `blocked by 4, 1`). A blocker is open if bd returned it and it isn't closed: bd leaves closed
   beads out of a list, and a deferral not yet due is hidden from the screen but still blocks. A
   claimed bead keeps `◐`, which the handoff reads, and still gets the tag.
 - **Order:** `wave:1`, then `wave:2`, then everything else, then the icebox; priority within
@@ -131,7 +154,7 @@ you are working before deciding what to do in it.
 - **The icebox** (added 2026-10-22): a bead labelled `icebox` goes in the last section whatever its
   wave, and screen 1 leaves it out of its counts (wb-4j1.1; it was `open 263 · icebox 80 · claimed 14`). Shelved ideas stay searchable without padding the backlog.
 - **Idle claims** (added 2026-10-22): an in-progress bead not updated for more than 7 days ends its
-  row with a dim `idle 23d`, and screen 1 says `14 (6 untouched)` under IN PROGRESS. These are likely forgotten
+  row with a dim `untouched 23d` (`idle 23d` until 2026-12-05), and screen 1 says `14 (6 untouched)` under IN PROGRESS (`claimed 14 (6 idle)` until wb-4j1.1). These are likely forgotten
   sessions; nothing is changed for you.
 - **Start here** (added 2026-10-23): with more than three live beads outside the icebox, the screen
   opens with up to three picks, so a long backlog says where to begin. Only ready beads are picked:
@@ -139,14 +162,16 @@ you are working before deciding what to do in it.
   the `⊘` mark, so a deferred blocker counts). Ranked by: a
   claim touched in the last 7 days (finish what's in hand), then NOW, NEXT, the rest; priority; a
   done line (acceptance criteria, or a line starting "Done when"); then how many beads it would
-  unblock. Each pick ends with why, dim; one without a done line says `shape first`. The picks are
-  listed again in their own sections, and aren't shown while searching. Fixed rules, so the same
+  unblock. Each pick ends with why, dim, in the screen's words (`in progress`, `this week`, `up
+  next`; no priority); one without a done line says `shape first`. The picks are not listed again
+  in their own sections (since 2026-12-05), and aren't shown while searching. Fixed rules, so the same
   backlog always gives the same picks.
-  Beads labelled `attention` (planning rituals) come first under the divider, even in a backlog of
-  three or fewer: up to five, by priority then id, each ending with its reason, dim, prefixed `! `,
-  then `+N more need attention`. They are never also picks, and each is still listed in its section.
-- **The 30-day flow** (added 2026-10-23): under the picks, one line counts beads created and closed
-  in the last 30 days and the difference. Closed beads need a second bd read, run alongside the
+  Beads labelled `attention` (planning rituals) come first, under their own `to decide · N`
+  divider, even in a backlog of three or fewer: every one (since 2026-12-05; once five, then a
+  count), by priority then id, marked `!` and ending with what to decide, dim. They are never also
+  picks, and are not listed again in their section, so none can be capped out of sight.
+- **The 30-day flow** (added 2026-10-23; on the header line since 2026-12-05): one line counts beads
+  added and done in the last 30 days. Closed beads need a second bd read, run alongside the
   first (about 0.8s more on a 400-bead store); if it fails, the line is left out, never guessed.
 - **Closed beads are hidden, and so are deferred ones until their defer date passes** (changed
   2026-10-23). bd keeps a past-due deferral deferred, and out of `bd ready`, so the launcher brings
@@ -157,11 +182,14 @@ you are working before deciding what to do in it.
 
 | Choice | Worktree space (Acme) | Plain space (personal project) |
 |---|---|---|
-| Existing bead | `new-session <id> --no-launch`, then `cd` into the worktree it printed, then `claude --dangerously-skip-permissions "<work-on-bead prompt>"` | `cd <project> && claude --dangerously-skip-permissions "<work-on-bead prompt>"` |
-| ✦ something new | `new-session <space> --no-launch` (exploratory worktree, timestamp slug), then the same `cd` + `claude` | `cd <project> && claude --dangerously-skip-permissions "<shape-it prompt>"` |
+| Existing bead | `new-session <id> --no-launch`, then `cd` into the worktree it printed, then `claude --permission-mode auto "<work-on-bead prompt>"` | `cd <project> && claude --permission-mode auto "<work-on-bead prompt>"` |
+| ✦ something new | `new-session <space> --no-launch` (exploratory worktree, timestamp slug), then the same `cd` + `claude` | `cd <project> && claude --permission-mode auto "<shape-it prompt>"` |
 
-- **Prompts are off for every launch, Acme and personal alike.** That matches `new-session`'s
-  default. A space can set `safe = true` to keep prompts on.
+- **Every launch is in auto mode, Acme and personal alike.** Routine actions run unprompted and
+  Claude Code's classifier still stops risky ones (deploys, force pushes, sends). That matches
+  `new-session`'s default. A space can set `safe = true` to be asked before every action
+  (`--permission-mode manual`). Launches skipped every prompt (`--dangerously-skip-permissions`)
+  until wb-ky8.
 - **The launcher, not `new-session`, starts Claude.** `new-session` ends in `exec claude`, which
   leaves the parent shell wherever it started. Running `--no-launch` and then launching Claude
   itself is what puts the shell in the worktree when Claude exits. This needs one small addition
@@ -298,12 +326,17 @@ when you say "open <bead-id>" (its bead's context names the command), or you typ
 `! wb-open <bead-id>`. The session you ask from is untouched. It checks the bead first, with the
 same `wb-backlog locate` as `launch <bead-id>`, so an unknown, ambiguous or closed bead refuses in
 the asking session before any tab opens. Then it writes the bead to
-`~/.local/state/workbench/open/queue/` (`WB_OPEN_DIR`) and asks for a tab. The new tab's first
-prompt claims the bead (`wb-open claim`, an atomic rename, so two tabs never share one) and runs
-`launch <bead-id>`, after a `wb-restore` ticket and before the launcher. A bead no tab claims within
-60 seconds of the tab being asked for (after any permission dialog) is dropped, so a later tab never
-starts on it by surprise. With `WORKBENCH_NO_LAUNCH` set, no new tab would run the launcher, so
-`wb-open` refuses.
+`~/.local/state/workbench/open/queue/` (`WB_OPEN_DIR`), pending, and asks for a tab. Terminal answers
+with the new tab's tty, and the bead is addressed to that tab alone: its first prompt claims it
+(`wb-open claim $TTY`, an atomic rename) and runs `launch <bead-id>`, before any `wb-restore` ticket
+and the launcher. A tab on another tty never takes it, so a tab you open while a permission dialog is
+up can't take the bead or expire it, and after a restart wb-open's tab starts its bead rather than
+resuming a restored session. While a bead is still pending a new tab waits up to 3 seconds for it, in
+case it is the one Terminal is about to name. `wb-open` waits up to 10 seconds (`WB_OPEN_WAIT`) for
+its tab to take the bead; if it doesn't, `wb-open` takes it back, says to run `launch <bead-id>` in
+that tab and exits 1, instead of reporting a session that never started. A ticket no tab took within
+60 seconds is dropped, because macOS reuses tty names and a later tab must not start on it by
+surprise. With `WORKBENCH_NO_LAUNCH` set, no new tab would run the launcher, so `wb-open` refuses.
 
 Terminal's scripting makes only windows (`do script`), so the tab is System Events pressing Cmd-T
 once Terminal is frontmost. That needs Accessibility for Terminal, once, and Automation for
@@ -320,6 +353,37 @@ link was revealed in Finder, whether to a `.command` file or to a document type 
 A local `http://127.0.0.1` listener would work, but every click would go through a browser tab
 first, and any web page could reach it. Spike aside: LaunchServices ignores a handler app kept in a
 temp folder; one in `~/Applications` registers.
+
+### What's next: `wb-next`
+
+`wb-next [<bead-id>]` prints what is ready to pick up after a bead closes, the same way in every
+session. When a session's bead closes, the session hook tells Claude to run it and put the output
+in its reply. First the ready beads in the bead's epic (its direct parent, as in the session's
+close-out), with how many of the epic's beads are done, then the epic's waiting beads (each with
+what it waits on) and those in another session, then the space's other ready beads, at most five,
+with how many more `bd ready` would show:
+
+```
+Next in epic acme-ep: Invoice sync (2 of 8 done)
+  acme-ep.4  NOW P3  Match by supplier ref
+  acme-ep.3  P1  Flag invoices with no PO
+  waiting:   acme-ep.5  P0  Waits on ep.3 (on acme-ep.3)
+  in another session:  acme-ep.6  Someone has it
+Ready elsewhere in this space:
+  acme-o2  P0  Other urgent work
+To start one in a new tab, say "open <id>" (that runs wb-open <id>).
+```
+
+Ready means open, not an epic, not in the icebox, not deferred (by status or a defer date still
+ahead) and no blocker still open anywhere in the store: one definition (`wb_session.ready`), which
+the session hook's close-out list uses too, so the two never disagree. Waiting beads are shown only in the epic,
+and never offered to open. Order is the work screen's: NOW, NEXT, the rest, priority within. Every
+row has the full id, because `wb-open` takes nothing shorter. Without an id it reads the session's
+bead (`CLAUDE_CODE_SESSION_ID`, as `wb-focus` does), else `WB_BEAD`, else shows only the space. It
+reads the store with one `bd list --all` and never `bd show`: it runs just after a close, and
+`bd show` would move `.beads/last-touched`, the target of the next bare `bd close`.
+
+Rows are ids to ask for, not links, for the reason above (wb-alz.2's spike).
 
 **`q`, Esc or Ctrl-C on either screen leaves you at a normal prompt.** It is never stuck, and it
 never exits the window.

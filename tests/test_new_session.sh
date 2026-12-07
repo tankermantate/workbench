@@ -12,13 +12,24 @@ A="$T/acme"; setup_repo "$A"
 mkdir -p "$A/app"; mkstore "$A"; : > "$A/app/keep"
 # a leftover .beads (no database) nearer the project than the real store
 mkdir -p "$A/app/.beads"; : > "$A/app/.beads/issues.jsonl"
-cat > "$A/.beads/fake.json" <<'EOF'
+mkdir -p "$T/elsewhere"   # a live worktree some other session holds a bead in
+cat > "$A/.beads/fake.json" <<EOF
 [{"id":"acme-a1","title":"Fix the Login Page!","issue_type":"bug","status":"open"},
  {"id":"acme-a2","title":"Add CSV export","issue_type":"feature","status":"open"},
  {"id":"acme-a3","title":"Hook fails here","issue_type":"task","status":"open"},
  {"id":"acme-a4","title":"Home folder","issue_type":"task","status":"open"},
  {"id":"acme-a5","title":"Shadow store","issue_type":"task","status":"open"},
- {"id":"acme-a7","title":"Check skipped","issue_type":"task","status":"open"}]
+ {"id":"acme-a7","title":"Check skipped","issue_type":"task","status":"open"},
+ {"id":"acme-b1","title":"Held elsewhere","issue_type":"task","status":"in_progress","metadata":{"wb_worktree":"$T/elsewhere"}},
+ {"id":"acme-b2","title":"Held by a gone worktree","issue_type":"task","status":"in_progress","metadata":{"wb_worktree":"$T/gone"}},
+ {"id":"acme-b3","title":"Held by a note","issue_type":"task","status":"in_progress","notes":"Branch: feat/x (worktree at $T/elsewhere)"},
+ {"id":"acme-b4","title":"Named by a PR","issue_type":"task","status":"open"},
+ {"id":"acme-b5","title":"Claimed by hand","issue_type":"task","status":"in_progress"},
+ {"id":"acme-b6","title":"Space check","issue_type":"task","status":"open"},
+ {"id":"acme-b8","title":"Gh down","issue_type":"task","status":"open"},
+ {"id":"acme-b9","title":"No gh","issue_type":"task","status":"open"},
+ {"id":"acme-b10","title":"Logged out","issue_type":"task","status":"open"},
+ {"id":"acme-b7","title":"Forced","issue_type":"task","status":"in_progress","metadata":{"wb_worktree":"$T/elsewhere"}}]
 EOF
 git -C "$A" add app .beads; git -C "$A" commit -q -m app; git -C "$A" push -q
 # Beta: its own store, untracked; a safe space.
@@ -36,6 +47,7 @@ worktrees = true
 space_key = "acme"
 claude_config = "$T/cfg"
 gh_account = "acme-bot"
+claim_check = '[ -z "\$CC_RC" ] || { echo "cc says no to \$WB_BEAD on \$WB_BRANCH"; exit "\$CC_RC"; }'
 on_create = '[ -z "\$HOOK_FAIL" ] || { echo hook-boom; exit 3; }; env | grep ^WB_ | sort > "\$HOOK_OUT"'
 
 [[space]]
@@ -186,10 +198,12 @@ assert_eq "gh missing: still starts" "$rc" "0"
 out="$(WORKBENCH_DRY_RUN=1 "$NS" acme dry run 2>&1)"
 assert_contains "launch: config dir and env for the one command" "$(printf '%s\n' "$out" | tail -1)" \
   "DRY-RUN: cd $W/acme-dry-run/app && env CLAUDE_CONFIG_DIR=$T/cfg WB_SPACE_ROOT=$A/app WB_WORKTREE=$W/acme-dry-run claude --settings $T/state/claude-settings.json "
-assert_contains "launch: prompts off" "$(printf '%s\n' "$out" | tail -1)" " --dangerously-skip-permissions"
+assert_contains "launch: auto mode" "$(printf '%s\n' "$out" | tail -1)" " --permission-mode auto"
+assert_not_contains "launch: never skips every prompt" "$out" "dangerously"
 assert_not_contains "launch: no bead, no WB_BEAD" "$(printf '%s\n' "$out" | tail -1)" "WB_BEAD="
 out="$(WORKBENCH_DRY_RUN=1 "$NS" beta safe one 2>&1)"
 assert_contains "safe space: no config dir, prompts on" "$(printf '%s\n' "$out" | tail -1)" "env -u CLAUDE_CONFIG_DIR WB_SPACE_ROOT="
+assert_contains "safe space: asks for every action, whatever the account default" "$(printf '%s\n' "$out" | tail -1)" " --permission-mode manual"
 assert_not_contains "safe space: no skip flag" "$(printf '%s\n' "$out" | tail -1)" "dangerously"
 out="$(WORKBENCH_DRY_RUN=1 "$NS" acme with flag --safe 2>&1)"
 assert_not_contains "--safe: no skip flag" "$(printf '%s\n' "$out" | tail -1)" "dangerously"
@@ -228,13 +242,81 @@ out="$(WORKBENCH_CONFIG="$T/stores.toml" "$NS" p-1 --space own --no-launch 2>&1)
 assert_eq "store-less space with --space: refused" "$rc" "2"
 assert_contains "store-less space with --space: says why" "$out" "has no bead store"
 
-# --- a claim stuck behind bd's lock doesn't hang the session
+# --- a claim stuck behind bd's lock doesn't hang the session, and a failed claim stops it
+# (wb-03x): bd re-claims an in-progress bead for the same assignee, so the claim is the last
+# fence, and a session on a bead it couldn't claim is one nobody else can see
 start=$SECONDS
 out="$(WB_BD_WRITE_TIMEOUT=1 FAKE_BD_UPDATE_SLEEP=5 "$NS" bee-2 --space beta --no-launch 2>&1)"; rc=$?
 took=$((SECONDS - start))
-assert_eq "slow claim: the session still starts" "$rc" "0"
+assert_eq "slow claim: exit 1" "$rc" "1"
 assert_contains "slow claim: says the claim failed" "$out" "couldn't claim bee-2"
+assert_contains "slow claim: says how to remove the worktree" "$out" "end-session --force $W/beta-slow-claim"
+assert_not_contains "slow claim: no WORKTREE_DIR line" "$out" "WORKTREE_DIR="
 if [ "$took" -lt 4 ]; then ok "slow claim: cut off (${took}s)"; else bad "slow claim: waited ${took}s"; fi
+out="$(FAKE_BD_UPDATE_RC=1 "$NS" acme-a4 --space acme --no-launch 2>&1)"; rc=$?
+assert_eq "failed claim: exit 1" "$rc" "1"
+assert_contains "failed claim: says so" "$out" "couldn't claim acme-a4"
+rm -rf "$W/acme-home-folder"; git -C "$A" worktree prune
+
+# --- a bead someone else is building is refused before anything is made (wb-03x)
+: > "$FAKE_BD_LOG"
+out="$("$NS" acme-b1 --space acme --no-launch 2>&1)"; rc=$?
+assert_eq "held: exit 1" "$rc" "1"
+assert_contains "held: names the worktree holding it" "$out" "$T/elsewhere"
+assert_contains "held: says how to override" "$out" "new-session acme-b1 --force"
+if [ ! -e "$W/acme-held-elsewhere" ]; then ok "held: no worktree made"; else bad "held: a worktree was made"; fi
+assert_not_contains "held: bead not claimed" "$(cat "$FAKE_BD_LOG")" "update"
+out="$("$NS" acme-b3 --no-launch 2>&1)"; rc=$?
+assert_eq "held by a claim note (no --space): exit 1" "$rc" "1"
+assert_contains "held by a claim note: names the worktree" "$out" "$T/elsewhere"
+out="$("$NS" acme-b2 --space acme --no-launch 2>&1)"; rc=$?
+assert_eq "held by a worktree that's gone: starts" "$rc" "0"
+out="$("$NS" acme-b5 --space acme --no-launch 2>&1)"; rc=$?
+assert_eq "in progress with no worktree: starts" "$rc" "0"
+assert_contains "in progress with no worktree: says so" "$out" "already in progress"
+: > "$FAKE_BD_LOG"
+out="$("$NS" acme-b7 --space acme --force --no-launch 2>&1)"; rc=$?
+assert_eq "--force: starts" "$rc" "0"
+assert_contains "--force: says it didn't check" "$out" "--force"
+assert_contains "--force: claims it" "$(cat "$FAKE_BD_LOG")" "update acme-b7 --claim"
+
+# --- an open pull request naming the bead: a cloud run's claim, which bd can't see
+PR='[{"number":9,"title":"[acme-b4] cloud run","body":"","headRefName":"claude/x","url":"https://github.com/acme/app/pull/9"}]'
+: > "$FAKE_GH_LOG"
+out="$(WB_PR_CHECK=1 FAKE_GH_PRS="$PR" "$NS" acme-b4 --space acme --no-launch 2>&1)"; rc=$?
+assert_eq "PR names it: exit 1" "$rc" "1"
+assert_contains "PR names it: gives the link" "$out" "https://github.com/acme/app/pull/9"
+assert_contains "PR names it: open PRs asked for" "$(cat "$FAKE_GH_LOG")" "pr list --state open"
+if [ ! -e "$W/acme-named-by-a-pr" ]; then ok "PR names it: no worktree made"; else bad "PR names it: a worktree was made"; fi
+# a child's or a longer id's PR, or this branch's own PR, doesn't hold it
+OTHERS='[{"number":3,"title":"acme-b4.2 a child","body":"also acme-b45","headRefName":"x","url":"u3"},
+ {"number":4,"title":"resume","body":"Closes acme-b4","headRefName":"feat/named-by-a-pr","url":"u4"}]'
+out="$(WB_PR_CHECK=1 FAKE_GH_PRS="$OTHERS" "$NS" acme-b4 --space acme --no-launch 2>&1)"; rc=$?
+assert_eq "PR for a child, or this branch's own: starts" "$rc" "0"
+out="$(WB_PR_CHECK=1 FAKE_GH_PR_RC=1 "$NS" acme-b8 --space acme --no-launch 2>&1)"; rc=$?
+assert_eq "gh can't list PRs: exit 1" "$rc" "1"
+assert_contains "gh can't list PRs: says how to override" "$out" "--force"
+# gh missing or logged out: README lists gh as optional, so the check is skipped with a note
+out="$(WB_PR_CHECK=1 WB_GH=/nonexistent/gh "$NS" acme-b9 --space acme --no-launch 2>&1)"; rc=$?
+assert_eq "gh missing: PR check skipped, starts" "$rc" "0"
+assert_contains "gh missing: says the PR check was skipped" "$out" "open pull requests weren't checked"
+out="$(WB_PR_CHECK=1 FAKE_GH_AUTH_RC=1 FAKE_GH_PRS="[{\"title\":\"acme-b10\",\"headRefName\":\"x\",\"url\":\"u\"}]" "$NS" acme-b10 --space acme --no-launch 2>&1)"; rc=$?
+assert_eq "gh logged out: PR check skipped, starts" "$rc" "0"
+assert_contains "gh logged out: says so" "$out" "open pull requests weren't checked"
+: > "$FAKE_GH_LOG"
+"$NS" acme-b8 --space acme --no-launch >/dev/null 2>&1
+assert_not_contains "PR check: off for an origin that isn't GitHub" "$(cat "$FAKE_GH_LOG")" "pr list"
+
+# --- the space's own claim_check, with the bead and branch
+out="$(CC_RC=1 "$NS" acme-b6 --space acme --no-launch 2>&1)"; rc=$?
+assert_eq "claim_check refuses: exit 1" "$rc" "1"
+assert_contains "claim_check refuses: its output, with WB_BEAD and WB_BRANCH" "$out" "cc says no to acme-b6 on feat/space-check"
+assert_contains "claim_check refuses: says how to override" "$out" "new-session acme-b6 --force"
+if [ ! -e "$W/acme-space-check" ]; then ok "claim_check refuses: no worktree made"; else bad "claim_check refuses: a worktree was made"; fi
+out="$(CC_RC=2 "$NS" acme-b6 --space acme --no-launch 2>&1)"; rc=$?
+assert_eq "claim_check can't tell (exit 2): refused too" "$rc" "1"
+out="$(CC_RC=1 "$NS" acme cc explore --no-launch 2>&1)"; rc=$?
+assert_eq "claim_check: not run without a bead" "$rc" "0"
 
 # --- a branch an earlier end-session kept is picked up again, not an error
 git -C "$L" branch explore/kept

@@ -6,6 +6,10 @@ Vision gap 13: users got changes only when they happened to pull and re-run `ins
 
 - `VERSION` holds the version, `X.Y`. `CHANGELOG.md` has a `## X.Y — <date>` section per release,
   newest first, written for users. A test keeps the two in step.
+- Between releases, each pull request adds `changes/<YYYY-MM-DD>-<slug>.md` instead of editing
+  `CHANGELOG.md` (wb-pql: parallel pull requests editing its top lines conflicted).
+  `scripts/release X.Y` bumps `VERSION`, folds the fragments into the new section (newest first)
+  and deletes them. `wb-update` shows the fragments a pull added under "Not yet in a release".
 - A release is a `vX.Y` tag on `main`. `main` only moves by merged pull request, so the bump goes
   through a pull request and the owner tags the merge afterwards. An untagged commit on `main`
   is not a release: it reaches users on their next `wb-update` but triggers no notice.

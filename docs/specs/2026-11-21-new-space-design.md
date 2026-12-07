@@ -55,19 +55,24 @@ the other screens:
 
 ```
 More? ›
-  + new space          start a project: folder, git, backlog, first epic
-  ✦ open tabs          every tab's space, task and status        2 waiting on you
-  ✦ tidy worktrees     end the finished ones (wb-tidy)
-  ✦ health check       wb-doctor
-  ✦ update             wb-update
+  New space                Start a project: a folder, git, a task list and its first epic
+  All open tabs            2 waiting on you · See every Claude tab and what it's on
+  Clean up finished work   Remove worktrees whose work is merged
+  Check my setup           Finds missing tools and broken settings
+  Update workbench         Gets the latest version and shows what changed
+  Sync the roadmap page    Your tasks on claude.ai, for the web and your phone
   ← back
 ```
 
+Since wb-4j1.3 the rows are in plain words: each says what it does for you, never which `wb-`
+command it runs (the row's key, which the launcher acts on, still names it: `new`, `tabs`, `tidy`,
+`doctor`, `update`, `roadmap`).
+
 - `← back` and esc return to the space list (not to a plain shell, unlike esc on the first screen).
-- `✦ open tabs` does what the old first-screen row did, then returns to the submenu.
-- `✦ tidy worktrees`, `✦ health check` and `✦ update` run the command in the launcher's shell,
-  then wait for Enter (their output would be lost to fzf's redraw) and return to the submenu.
-  `✦ update` is listed always; `wb-update` itself says when there's nothing new.
+- `All open tabs` does what the old first-screen row did, then returns to the submenu.
+- `Clean up finished work`, `Check my setup` and `Update workbench` run `wb-tidy`, `wb-doctor`
+  and `wb-update` in the launcher's shell, then wait for Enter (their output would be lost to
+  fzf's redraw) and return to the submenu. `Update workbench` is listed always; `wb-update` itself says when there's nothing new.
 - The one exception is a nudge: `✦ N finished worktrees, tidy?` (wb-kvx.22) stays on the first
   screen, after `✦ more…`, because it only shows when there is something to tidy.
 - Commands that act across workbench go here, never on the first screen. Commands about one space

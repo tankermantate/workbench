@@ -104,10 +104,12 @@ wait_for() {
 wait_gone() {
   local i
   for i in $(seq 1 100); do
-    tmux -L $SOCK capture-pane -p | grep -qF -- "$1" || return 0
+    # "✦ more…" always ends in …; only a count still filling in counts
+    tmux -L $SOCK capture-pane -p | grep -vF "✦ more…" | grep -qF -- "$1" || return 0
     sleep 0.2
   done
-  echo "screenshots: '$1' never went away" >&2
+  echo "screenshots: '$1' never went away; the pane:" >&2
+  tmux -L $SOCK capture-pane -p >&2
   exit 1
 }
 
@@ -142,8 +144,8 @@ wait_for "Which space? › Acme"   # fzf's counter is hidden (wb-4j1.1)
 sleep 0.3
 tmux -L $SOCK send-keys Enter
 wait_for "Acme ›"
-wait_for "NOW"
-tmux -L $SOCK send-keys Down Down Down   # past ✦ start a plan and the heading, onto the top bead
+wait_for "start here"
+tmux -L $SOCK send-keys Down Down Down   # past ✦ start a plan and the divider, onto the top bead
 wait_for "Done when"
 shot launcher-work "Workbench: choose the work"
 

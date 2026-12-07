@@ -1,0 +1,110 @@
+#!/usr/bin/env python3
+"""wb-next — what's ready next, after a bead closes: each bead by its full id, to open.
+
+  wb-next [<bead-id>]   the ready beads in the bead's epic (its parent) first, with the ones
+                        waiting on a blocker and the ones in another session, then the space's
+                        other ready beads, best first (NOW, NEXT, priority; at most SPACE_MAX)
+
+Without an id it is this Claude session's bead (CLAUDE_CODE_SESSION_ID, as wb-focus reads it),
+else WB_BEAD; without either, only the space's ready beads. The space is the session's root,
+else WB_SPACE_ROOT, else the current folder.
+
+Ready: open, not an epic, not in the icebox, not deferred, and no blocker still open anywhere in
+the store (wb_session.ready, which the session hook's close-out shares). A waiting bead is never
+offered to open. Saying "open <id>" to a session runs wb-open <id>: a new Terminal tab already
+in a session on it. Ids, not links: inside Claude Code only http(s) links open on option-click
+(spike: wb-alz.2).
+
+One `bd list --all`, never `bd show`: wb-next runs right after a close, and bd show moves
+.beads/last-touched, the target of the next bare `bd close`.
+Spec: docs/specs/2026-10-16-launcher-design.md ("What's next: wb-next")
+"""
+import os
+import sys
+
+sys.path.insert(0, os.path.join(os.path.dirname(os.path.realpath(__file__)), "..", "lib"))
+import wb_session as ws  # noqa: E402  (lives in lib/; realpath, since install.sh links bin/ elsewhere)
+
+SPACE_MAX = 5  # enough to choose from; `bd ready` lists the rest
+OPEN_HINT = 'To start one in a new tab, say "open <id>" (that runs wb-open <id>).'
+
+
+def fail(message, rc=1):
+    print(f"wb-next: {message}", file=sys.stderr)
+    return rc
+
+
+def row(b):
+    sec = ws.section(b)
+    prio = f"P{b['priority']}" if isinstance(b.get("priority"), int) else "P-"
+    return f"{b['id']}  {'' if sec == '-' else sec + ' '}{prio}  {b.get('title') or ''}"
+
+
+def session_bead():
+    """(bead id or None, space root)."""
+    b = ws.load(os.environ.get("CLAUDE_CODE_SESSION_ID", ""))
+    root = (b or {}).get("root") or os.environ.get("WB_SPACE_ROOT") or os.getcwd()
+    return (b or {}).get("bead") or os.environ.get("WB_BEAD") or None, root
+
+
+def readout(bead_id, root):
+    beads = ws.all_beads(root, ws.LIST_TIMEOUT)
+    if beads is None:
+        return fail(f"couldn't read the beads (bd list in {root}).")
+    if bead_id and bead_id not in beads:
+        return fail(f"no bead {bead_id} in {root}.")
+    bead = beads.get(bead_id) or {}
+    eid = bead.get("parent")
+    epic = beads.get(eid) if eid else None
+    lines, offered = [], False
+    taken = {bead_id}
+    if epic:
+        kids = [k for k in beads.values() if k.get("parent") == eid]
+        taken |= {k["id"] for k in kids}
+        done = sum(k.get("status") == "closed" for k in kids)
+        others = [k for k in kids if k["id"] != bead_id]  # an open bead is not its own next
+        name = (epic.get("title") or "").removeprefix("Epic: ").removeprefix("epic: ") or eid
+        head = f"Next in epic {eid}: {name} ({done} of {len(kids)} done)"
+        pick = ws.ordered([k for k in others if ws.ready(k, beads)])
+        waiting = ws.ordered([k for k in others if ws.candidate(k) and not ws.ready(k, beads)])
+        elsewhere = [k for k in others if k.get("status") == "in_progress"]
+        if done == len(kids):
+            lines.append(head + f": the epic looks finished; close it with bd close {eid}")
+        else:
+            lines.append(head)
+            lines += ["  " + row(k) for k in pick]
+            for k in waiting:
+                on = ", ".join(ws.waits_on(k, beads)) or "status blocked"
+                lines.append(f"  waiting:   {row(k)} (on {on})")
+            for k in elsewhere:
+                lines.append(f"  in another session:  {k['id']}  {k.get('title') or ''}")
+            if not pick:
+                lines.append("  nothing ready here: the rest is waiting, shelved or in another session")
+            offered |= bool(pick)
+    rest = ws.ordered([b for b in beads.values() if b["id"] not in taken and ws.ready(b, beads)])
+    if rest:
+        lines.append("Ready elsewhere in this space:" if epic else "Ready in this space:")
+        lines += ["  " + row(b) for b in rest[:SPACE_MAX]]
+        if len(rest) > SPACE_MAX:
+            lines.append(f"  + {len(rest) - SPACE_MAX} more: bd ready")
+        offered = True
+    else:
+        lines.append("Nothing else ready in this space." if epic else "Nothing ready in this space.")
+    if offered:
+        lines.append(OPEN_HINT)
+    print("\n".join(lines))
+    return 0
+
+
+def main(argv):
+    if argv[:1] in (["-h"], ["--help"]):
+        print(__doc__.strip())
+        return 0
+    if len(argv) > 1 or (argv and argv[0].startswith("-")):
+        return fail("usage: wb-next [<bead-id>] (see wb-next --help)", 2)
+    bead_id, root = session_bead()
+    return readout(argv[0] if argv else bead_id, root)
+
+
+if __name__ == "__main__":
+    sys.exit(main(sys.argv[1:]))

@@ -177,6 +177,36 @@ out=$("$S" "$w" 2>&1); rc=$?
 assert_eq "push rejected: exits 1" "$rc" "1"; assert_contains "says the push failed" "$out" "push"
 assert_not_contains "no pull request" "$(log)" "pr create"
 
+# ---- a branch that conflicts with main: said before the push, with the files and the fix (wb-ykl)
+# GitHub runs no checks on a conflicting pull request and its auto-merge waits forever, silently.
+fresh; checks "$GREEN_JSON"
+w=$(wt "$h" feat/clash); echo mine > "$w/shared.txt"; git -C "$w" add shared.txt; git -C "$w" commit -q -m mine
+echo theirs > "$h/shared.txt"; git -C "$h" add shared.txt; git -C "$h" commit -q -m theirs; git -C "$h" push -q origin main
+out=$("$S" "$w" 2>&1); rc=$?
+assert_eq "conflicts with main: exits 12" "$rc" "12"
+assert_contains "... says it conflicts with main" "$out" "conflicts with main"
+assert_contains "... names the file" "$out" "shared.txt"
+assert_contains "... and the fix: merge, never rebase" "$out" "git merge origin/main"
+assert_eq "... and pushes nothing" "$(git -C "$h" ls-remote origin refs/heads/feat/clash)" ""
+assert_not_contains "... nor opens a pull request" "$(log)" "pr create"
+git -C "$w" merge -q -X ours --no-edit origin/main >/dev/null 2>&1
+out=$("$S" "$w" 2>&1); rc=$?
+assert_eq "once main is merged in: ships again" "$rc" "0"
+
+# ---- what GitHub says of mergeability, in the report (wb-ykl)
+fresh; checks "$GREEN_JSON"; w=$(wt "$h" feat/dirty-remote); commit "$w" dr
+out=$(FAKE_GH_VIEW='{"state":"OPEN","mergeable":"CONFLICTING","mergeStateStatus":"DIRTY","labels":[],"autoMergeRequest":{"mergeMethod":"MERGE"},"url":"u"}' "$S" "$w" 2>&1); rc=$?
+assert_eq "GitHub says it conflicts (main moved meanwhile): exits 12" "$rc" "12"
+assert_contains "... says so, with the fix" "$out" "conflicts with main"
+assert_contains "... merge, not rebase" "$out" "git merge origin/main"
+fresh; checks "$GREEN_JSON"
+out=$(FAKE_GH_VIEW='{"state":"OPEN","mergeable":"MERGEABLE","mergeStateStatus":"CLEAN","labels":[],"autoMergeRequest":null,"url":"u"}' "$S" "$w" 2>&1); rc=$?
+assert_eq "green, no auto-merge: exits 0" "$rc" "0"
+assert_contains "... says nothing will merge it on its own" "$out" "auto-merge: off"
+fresh; checks "$GREEN_JSON"
+out=$(FAKE_GH_VIEW='{"state":"OPEN","mergeable":"MERGEABLE","mergeStateStatus":"BLOCKED","labels":[{"name":"hold"}],"autoMergeRequest":null,"url":"u"}' "$S" "$w" 2>&1)
+assert_contains "blocked: says what GitHub says" "$out" "blocked"
+
 # ---- no origin
 n="$T/noorigin"; git init -q -b main "$n"; git -C "$n" config user.email t@example.com; git -C "$n" config user.name t
 git -C "$n" commit -q --allow-empty -m init; git -C "$n" checkout -q -b feat/x; git -C "$n" commit -q --allow-empty -m x
