@@ -49,6 +49,7 @@ assert_contains "worktree bead: protocol line" "$out" "Before anything else, rea
 assert_contains "worktree bead: told to ship with wb-ship" "$out" "ship it with \`wb-ship\`: it pushes the branch"
 assert_contains "worktree bead: merging is GitHub's, not the session's" "$out" "never merges"
 assert_not_contains "worktree bead: no yes to run" "$out" "--yes="
+assert_contains "worktree bead: the bead closes once the pull request merges, not before" "$out" "so close the bead only once wb-ship says"
 po="$(z "$PLAIN" '_wb_prompt work-on-bead bee-1')"
 assert_not_contains "plain bead: no wb-ship step (no worktree, no branch to ship)" "$po" "wb-ship"
 assert_eq "plain bead: no blank line where the ship step would be" "$(printf '%s\n' "$po" | tail -1 | cut -c1-3)" "3. "

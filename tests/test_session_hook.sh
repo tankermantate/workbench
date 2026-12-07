@@ -286,6 +286,8 @@ assert_contains "worktree close-out: the next bead starts fresh from the launche
 assert_contains "worktree close-out: ... or wb-open opens it in a new tab now" "$c" "bin/wb-open acme-e4"
 assert_not_contains "worktree close-out: no carrying on in this session" "$c" "wb-focus"
 assert_contains "worktree close-out: Claude runs wb-next for the ready beads" "$c" "bin/wb-next acme-e1"
+assert_contains "worktree close-out: closed before its pull request merged, it's reopened" "$c" 'bd reopen acme-e1` until wb-ship says it'"'"'s merged'
+assert_not_contains "worktree close-out: no shipping after the close" "$c" "commit and ship"
 out="$(setstatus acme-e3 in_progress; BEADS_ACTOR=Me WB_WORKTREE="$T/wt" ptu w1 'bd update acme-e3 --claim')"
 assert_contains "worktree: claiming the epic's next bead still recommends fresh" "$(printf '%s' "$out" | pctx)" "starting fresh is recommended"
 

@@ -71,6 +71,14 @@ worktree by default:
    the bead's notes first; unreadable notes get the note anyway). Then the leaving line: at
    `/exit` the launcher removes the worktree once its bead is closed (its close-out, wb-kvx.22),
    and a session started without the launcher runs `end-session <worktree>`.
+9. **The bead closes after the merge** (wb-emf). A bead closed before its pull request merged said
+   shipped about work that never did: one sat closed for days while its pull request fell 44
+   commits behind and conflicted. So a merged report ends with the line to run,
+   `close <id> now: bd close <id> --reason=…`, unless the bead is closed already; Claude runs it,
+   not wb-ship, since the reason is Claude's to write and the session hook's close-out follows a
+   `bd close` it sees in a Bash command. A pull request that isn't merged (green and open, red, or
+   conflicting) says to leave the bead in progress until it merges, or, when the bead is closed
+   already, warns and names `bd reopen <id>`.
 
 The space's `before_end` is `end-session`'s alone again. wb-ship ran it at merge time because a
 merge put the work beyond it; with no merge here, a gate that has to hold before merging belongs
@@ -113,7 +121,7 @@ pull requests waited for the owner, are no longer read: one present gets a warni
 The `work-on-bead` prompt gets a fourth step in a worktree space (`{ship}`, filled by the
 launcher only when the space has `worktrees = true`). It says to ship with `wb-ship` under a
 10-minute timeout, that a repo with a `review.toml` has the change reviewed, that it never merges
-and the session mustn't either, and to report CI, the review, the labels and the link. Plain spaces have no branch to
+and the session mustn't either, and to report CI, the review, the labels and the link. The work ships when the pull request merges, so the bead closes only once wb-ship says it's merged; until then it stays in progress, its notes naming the pull request. Plain spaces have no branch to
 ship, so their prompt is unchanged.
 
 ## Not here

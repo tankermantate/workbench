@@ -143,6 +143,28 @@ rm -f "$T/bd.log"; FAKE_BD_LOG="$T/bd.log" "$S" "$w" >/dev/null 2>&1
 assert_not_contains "bead: the merge isn't noted twice" "$(cat "$T/bd.log")" "--append-notes"
 unset FAKE_GH_PRS
 
+# ---- the bead closes once the pull request merges, not before: closed while it's open, the
+# work looks shipped when it may never merge
+w=$(wt "$h" feat/order); commit "$w" o; osha=$(git -C "$w" rev-parse HEAD)
+printf '[{"id":"acme-3","title":"Order","status":"in_progress","notes":"Branch: feat/order (worktree at %s)"}]\n' "$w" > "$h/.beads/fake.json"
+fresh; checks "$GREEN_JSON"; out=$("$S" "$w" 2>&1)
+assert_contains "open: the bead stays in progress until it merges" "$out" "Leave acme-3 in progress until PR #7 merges"
+assert_not_contains "open: no close yet" "$out" "bd close"
+assert_not_contains "open, bead in progress: no warning" "$out" "already closed"
+out=$(FAKE_GH_VIEW='{"state":"MERGED","mergedBy":{"login":"owner"},"labels":[],"url":"u"}' "$S" "$w" 2>&1)
+assert_contains "merged while it waited: close the bead now" "$out" "close acme-3 now: bd close acme-3 --reason="
+fresh; out=$(FAKE_GH_PRS="[{\"number\":7,\"state\":\"MERGED\",\"headRefOid\":\"$osha\",\"url\":\"u\"}]" "$S" "$w" 2>&1)
+assert_contains "already merged: close the bead now" "$out" "close acme-3 now: bd close acme-3 --reason="
+printf '[{"id":"acme-3","title":"Order","status":"closed","notes":"Branch: feat/order (worktree at %s)"}]\n' "$w" > "$h/.beads/fake.json"
+fresh; out=$("$S" "$w" 2>&1)
+assert_contains "closed while its PR is open: says so, with the fix" "$out" "acme-3 is already closed, but PR #7 isn't merged: bd reopen acme-3"
+out=$(FAKE_GH_VIEW='{"state":"MERGED","mergedBy":{"login":"owner"},"labels":[],"url":"u"}' "$S" "$w" 2>&1)
+assert_not_contains "closed and merged: nothing to do for the bead" "$out" "bd close acme-3"
+assert_not_contains "closed and merged: no warning" "$out" "already closed"
+checks '[{"name":"tests","bucket":"fail","link":"l"}]'; fresh; out=$("$S" "$w" 2>&1)
+assert_contains "closed while its PR is red: says so too" "$out" "acme-3 is already closed, but PR #7 isn't merged"
+printf '[]\n' > "$h/.beads/fake.json"
+
 # ---- the space's GitHub account, as new-session uses it
 conf "$h" 'gh_account = "acme-bot"'
 fresh; checks "$GREEN_JSON"; FAKE_GH_ACTIVE=someone "$S" "$w" >/dev/null 2>&1

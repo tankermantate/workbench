@@ -17,8 +17,9 @@ _wb_prompt() {
   [[ $s[9] != - ]] && proto="Before anything else, read $s[9]: it is how this space works."
   [[ -z $proto ]] && text=${text//$'\n{protocol}'/}   # no blank line where it would be
   # a worktree session has a branch to ship; merging is GitHub's and the repo's, never the session's
+  # and its bead closes after the merge: closed before, a pull request that never merges looks shipped
   if [[ $s[5] == 1 ]]; then
-    text=${text//'{ship}'/"4. When it's committed, ship it with \`wb-ship\`: it pushes the branch, opens the pull request and waits for CI (run it with a 10-minute timeout; exit 11 means run it again). Where the repo has a \`.workbench/review.toml\`, it also has the change reviewed and posts the review on the pull request. It never merges: merging is GitHub's (the repo's required checks, its own auto-merge, or me on GitHub), so don't merge it yourself. Tell me how CI and the review went, the labels it reports, and the pull request's link."}
+    text=${text//'{ship}'/"4. When it's committed, ship it with \`wb-ship\`: it pushes the branch, opens the pull request and waits for CI (run it with a 10-minute timeout; exit 11 means run it again). Where the repo has a \`.workbench/review.toml\`, it also has the change reviewed and posts the review on the pull request. It never merges: merging is GitHub's (the repo's required checks, its own auto-merge, or me on GitHub), so don't merge it yourself. Tell me how CI and the review went, the labels it reports, and the pull request's link. The work ships when the pull request merges, so close the bead only once wb-ship says it's merged (it prints the \`bd close\` to run); until then leave the bead in progress, its notes naming the pull request, and tell me what it's waiting on."}
   else
     text=${text//$'\n{ship}'/}
   fi
