@@ -735,6 +735,105 @@ def write_judge_bd(run_dir, root, bd):
     return path
 
 
+# Source commands: a line `run: <command>` in sources.md (optionally a list item; a command in
+# backticks may have a note after it) names a read-only script in the space root the judge should
+# read, such as a program overview. The judge can't run it: its one Bash rule is bd-readonly, and widening that
+# to a repo script would hand it a bare bd. So wb-groom runs each one before the judge, as the
+# owner, in the root, with no shell, a fixed environment (no credentials), a timeout, and on PATH a
+# `bd` that is `bd --readonly --sandbox`; its output, colours stripped, goes in the judge's dir. A
+# script that fails, times out or prints nothing is reported, never handed over as if it read.
+SOURCE_RE = re.compile(r"^\s*(?:[-*]\s+)?run:\s*(?:`([^`]+)`.*|([^`\s][^`]*?))\s*$")  # `cmd` (note) or cmd
+SOURCES_DIR = "sources"  # in the judge's dir
+SOURCE_BIN = "source-bin"  # in the run dir: the read-only bd the source commands get
+SOURCE_PATH = ("/opt/homebrew/bin", "/usr/local/bin", "/usr/bin", "/bin", "/usr/sbin", "/sbin")
+ANSI_RE = re.compile(r"\x1b\[[0-9;?]*[A-Za-z]")
+
+
+def source_commands(plan_dir):
+    """The `run:` commands of PLAN_DIR/sources.md, in order, as written."""
+    text = _read(os.path.join(plan_dir, "sources.md")) if plan_dir else None
+    return [(m.group(1) or m.group(2)).strip() for m in map(SOURCE_RE.match, (text or "").splitlines()) if m]
+
+
+def _source_argv(command, root):
+    """COMMAND split into argv, its program resolved inside ROOT. Raises ValueError."""
+    try:
+        argv = shlex.split(command)
+    except ValueError as e:
+        raise ValueError(f"cannot be split ({e})")
+    if not argv:
+        raise ValueError("is empty")
+    root = os.path.realpath(root)
+    prog = os.path.realpath(os.path.join(root, argv[0]))
+    if os.path.isabs(argv[0]) or not prog.startswith(root + os.sep):
+        raise ValueError("must name a script inside the space root")
+    if not (os.path.isfile(prog) and os.access(prog, os.X_OK)):
+        raise ValueError("is not an executable file in the space root")
+    return [prog] + argv[1:]
+
+
+def render_sources(commands, root, bd, run_dir, judge_dir, timeout=300):
+    """Run each source command (see SOURCE_RE) and write its output in JUDGE_DIR/sources/.
+    Returns one dict per command: command, file (relative to JUDGE_DIR, or None), ok, why."""
+    if not commands:
+        return []
+    exe = shutil.which(bd)
+    if not exe:
+        return [{"command": c, "file": None, "ok": False, "why": f"{bd} not found on PATH"} for c in commands]
+    exe = os.path.realpath(exe)
+    bin_dir = os.path.join(run_dir, SOURCE_BIN)
+    os.makedirs(bin_dir, exist_ok=True)
+    shim = os.path.join(bin_dir, "bd")
+    with open(shim, "w", encoding="utf-8") as f:
+        f.write(f"#!/bin/sh\nexec {shlex.quote(exe)} --readonly --sandbox \"$@\"\n")
+    os.chmod(shim, 0o555)
+    env = {k: os.environ[k] for k in ("HOME", "USER", "LOGNAME", "LANG", "TMPDIR") if k in os.environ}
+    env.update({k: v for k, v in os.environ.items() if k.startswith("LC_")})
+    env.update({"PATH": os.pathsep.join([bin_dir, os.path.dirname(exe), *SOURCE_PATH]),
+                "NO_COLOR": "1", "TERM": "dumb"})
+    os.makedirs(os.path.join(judge_dir, SOURCES_DIR), exist_ok=True)
+    out = []
+    for i, command in enumerate(commands, 1):
+        row = {"command": command, "file": None, "ok": False, "why": ""}
+        out.append(row)
+        try:
+            argv = _source_argv(command, root)
+        except ValueError as e:
+            row["why"] = f"not run: {e}"
+            continue
+        try:
+            p = subprocess.run(argv, cwd=root, env=env, stdin=subprocess.DEVNULL, capture_output=True,
+                               timeout=timeout, start_new_session=True)
+        except subprocess.TimeoutExpired:
+            row["why"] = f"timed out after {timeout:g}s"
+            continue
+        except OSError as e:
+            row["why"] = f"could not start ({e})"
+            continue
+        text = ANSI_RE.sub("", p.stdout.decode("utf-8", "replace"))
+        err = ANSI_RE.sub("", p.stderr.decode("utf-8", "replace")).strip().splitlines()
+        if p.returncode != 0:
+            row["why"] = f"exited {p.returncode}" + (f": {err[-1][:200]}" if err else "")
+            continue
+        if not text.strip():
+            row["why"] = "printed nothing" + (f" ({err[-1][:200]})" if err else "")
+            continue
+        name = f"{i}-" + re.sub(r"[^A-Za-z0-9._-]+", "-", os.path.basename(argv[0])) + ".txt"
+        rel = os.path.join(SOURCES_DIR, name)
+        with open(os.path.join(judge_dir, rel), "w", encoding="utf-8") as f:
+            f.write(f"# {command}  (run by wb-groom before the judge, bd read-only)\n{text}")
+        row.update(file=rel, ok=True)
+    return out
+
+
+def sources_line(rendered, judge_dir):
+    """The prompt's {sources}: where each source command's output is, or why there is none."""
+    if not rendered:
+        return "none (sources.md has no run: lines)"
+    return "; ".join(f"`{r['command']}` -> {os.path.join(judge_dir, r['file'])}" if r["ok"]
+                     else f"`{r['command']}` could not be read: {r['why']}" for r in rendered)
+
+
 def judge_rules(judge_bd, root, plan_dir, out_dir):
     """The allow rules: the one bd script JUDGE_BD, Read in ROOT, PLAN_DIR (or None) and OUT_DIR,
     Write in OUT_DIR (the judge's own dir). Paths are absolute rules (`//path`), resolved, since

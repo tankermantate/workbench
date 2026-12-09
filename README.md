@@ -309,7 +309,7 @@ Three rituals keep a space's backlog pointed at what matters. A space takes part
 **plan directory**, `~/.config/workbench/plans/<space>/` (`$WB_PLANS_DIR`), which is private and never
 in this repo: `goals.md` (3-5 goals, a `date: YYYY-MM-DD` line, optional `sprint: now=5 next=8`),
 `protected.md` (a `labels:` line plus words for judgement), `calendar.md` (dated obligations) and
-`sources.md` (what else to read).
+`sources.md` (what else to read; a `run: <script>` line names a script in the space root that grooming runs first, with `bd` read-only, and hands its output to the judge).
 
 | When | What | Who |
 |---|---|---|
