@@ -739,7 +739,8 @@ def write_judge_bd(run_dir, root, bd):
 # backticks may have a note after it) names a read-only script in the space root the judge should
 # read, such as a program overview. The judge can't run it: its one Bash rule is bd-readonly, and widening that
 # to a repo script would hand it a bare bd. So wb-groom runs each one before the judge, as the
-# owner, in the root, with no shell, a fixed environment (no credentials), a timeout, and on PATH a
+# owner (so the script must be one the owner trusts: only a bare `bd` is read-only, and the real
+# bd's directory is on PATH too), in the root, with no shell, a fixed environment (no credentials), a timeout, and on PATH a
 # `bd` that is `bd --readonly --sandbox`; its output, colours stripped, goes in the judge's dir. A
 # script that fails, times out or prints nothing is reported, never handed over as if it read.
 SOURCE_RE = re.compile(r"^\s*(?:[-*]\s+)?run:\s*(?:`([^`]+)`.*|([^`\s][^`]*?))\s*$")  # `cmd` (note) or cmd
@@ -802,13 +803,17 @@ def render_sources(commands, root, bd, run_dir, judge_dir, timeout=300):
             row["why"] = f"not run: {e}"
             continue
         try:
-            p = subprocess.run(argv, cwd=root, env=env, stdin=subprocess.DEVNULL, capture_output=True,
-                               timeout=timeout, start_new_session=True)
-        except subprocess.TimeoutExpired:
-            row["why"] = f"timed out after {timeout:g}s"
-            continue
+            p = subprocess.Popen(argv, cwd=root, env=env, stdin=subprocess.DEVNULL, stdout=subprocess.PIPE,
+                                 stderr=subprocess.PIPE, start_new_session=True)
         except OSError as e:
             row["why"] = f"could not start ({e})"
+            continue
+        try:
+            p.stdout, p.stderr = p.communicate(timeout=timeout)
+        except subprocess.TimeoutExpired:
+            _killpg(p.pid, signal.SIGKILL)  # the script and whatever it started (its bd calls)
+            p.communicate()
+            row["why"] = f"timed out after {timeout:g}s"
             continue
         text = ANSI_RE.sub("", p.stdout.decode("utf-8", "replace"))
         err = ANSI_RE.sub("", p.stderr.decode("utf-8", "replace")).strip().splitlines()
