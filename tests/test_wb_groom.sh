@@ -596,8 +596,12 @@ assert_eq "sources: run: lines, list item or not, backticks (and a note after) o
 assert_eq "sources: no plan dir, no commands" "$(py "print(g.source_commands(None))")" "[]"
 mkdir -p "$T/st/scripts"; printf '#!/bin/sh\nsleep 30 &\necho $! > "$1/child"\nsleep 30\n' > "$T/st/scripts/hang.sh"; chmod +x "$T/st/scripts/hang.sh"
 assert_eq "sources: a timeout reports and kills what the script started" \
-  "$(py "import os; os.makedirs('$T/st/run/judge', exist_ok=True); r = g.render_sources(['scripts/hang.sh $T/st'], '$T/st', 'bd', '$T/st/run', '$T/st/run/judge', timeout=1); print(r[0]['why'])"; kill -0 "$(cat "$T/st/child")" 2>/dev/null && echo alive || echo gone)" "timed out after 1s
+  "$(py "import os; os.makedirs('$T/st/run/judge', exist_ok=True); r = g.render_sources(['scripts/hang.sh $T/st'], '$T/st', 'bd', '$T/st/run', '$T/st/run/judge', timeout=1); print(r[0]['why'])"; c="$(cat "$T/st/child")"; for _ in 1 2 3 4 5 6 7 8 9 10; do ps -p "$c" -o stat= 2>/dev/null | grep -qv Z || break; sleep 0.2; done; ps -p "$c" -o stat= 2>/dev/null | grep -qv Z && echo alive || echo gone)" "timed out after 1s
 gone"
+printf '#!/bin/sh\npython3 -c "import os, time; os.setsid(); time.sleep(60)" &\nsleep 30\n' > "$T/st/scripts/daemon.sh"; chmod +x "$T/st/scripts/daemon.sh"
+assert_eq "sources: a timeout doesn't wait on a child in its own session holding the output" \
+  "$(SECONDS=0; py "r = g.render_sources(['scripts/daemon.sh'], '$T/st', 'bd', '$T/st/run', '$T/st/run/judge', timeout=1); print(r[0]['why'])"; [ "$SECONDS" -lt 20 ] && echo quick || echo slow)" "timed out after 1s
+quick"
 mkdir -p "$T/rb/scripts"
 printf '#!/bin/sh\nprintf "\\033[1mOVERVIEW\\033[0m %%s\\n" "$1"\nbd list -n 0 --json >/dev/null && echo "bd ok"\n' > "$T/rb/scripts/ov.sh"
 printf '#!/bin/sh\necho broken >&2\nexit 3\n' > "$T/rb/scripts/bad.sh"

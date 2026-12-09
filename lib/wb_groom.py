@@ -5,6 +5,7 @@ by itself (ops), what waits for review (proposals) and what it refused (dropped)
 here writes to bd; bin/wb-groom does the reading, and apply_ops/undo_run below the writing.
 judge_argv/run_judge (at the end) start the judge with its read-only allowlist.
 """
+import contextlib
 import dataclasses
 import datetime
 import json
@@ -785,6 +786,8 @@ def render_sources(commands, root, bd, run_dir, judge_dir, timeout=300):
     bin_dir = os.path.join(run_dir, SOURCE_BIN)
     os.makedirs(bin_dir, exist_ok=True)
     shim = os.path.join(bin_dir, "bd")
+    with contextlib.suppress(FileNotFoundError):
+        os.unlink(shim)  # read-only once written: a second call replaces it, never writes into it
     with open(shim, "w", encoding="utf-8") as f:
         f.write(f"#!/bin/sh\nexec {shlex.quote(exe)} --readonly --sandbox \"$@\"\n")
     os.chmod(shim, 0o555)
@@ -812,7 +815,14 @@ def render_sources(commands, root, bd, run_dir, judge_dir, timeout=300):
             p.stdout, p.stderr = p.communicate(timeout=timeout)
         except subprocess.TimeoutExpired:
             _killpg(p.pid, signal.SIGKILL)  # the script and whatever it started (its bd calls)
-            p.communicate()
+            try:
+                p.communicate(timeout=5)
+            except subprocess.TimeoutExpired:
+                # a child in its own session survived and holds the pipes: don't wait on it
+                for pipe in (p.stdout, p.stderr):
+                    with contextlib.suppress(OSError, AttributeError):
+                        pipe.close()
+                p.wait()
             row["why"] = f"timed out after {timeout:g}s"
             continue
         text = ANSI_RE.sub("", p.stdout.decode("utf-8", "replace"))
