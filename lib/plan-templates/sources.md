@@ -7,5 +7,5 @@ cannot read is reported in the summary, not skipped silently.
 - ~/Documents/acme/ops-notes.md
 
 A script in the repo can be a source too: a line `run: scripts/overview.sh` (on its own, or as a
-list item) is run first, with bd read-only, and the judge reads its output. It must print
-something and exit 0.
+list item) is run first, as you, with a bare bd read-only, and the judge reads its output. Name
+only a script you trust; it must print something and exit 0.
