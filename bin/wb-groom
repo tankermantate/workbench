@@ -11,7 +11,10 @@
       most WB_GROOM_TIMEOUT seconds (default 1200), then applies (below) unless the judge failed,
       timed out or left no decisions.json. The judge reads the backlog from judge/backlog.tsv
       (every live bead on a line, ending `# end <marker> <N> beads`; marker and N also go in
-      inputs.json) and must echo both as decisions.backlog. When it doesn't, or a sprint section it
+      inputs.json) and must echo both as decisions.backlog. Each `run: <script>` line of the plan's
+      sources.md is run first, in the space root, with no shell, a fixed environment, a 300s
+      timeout and `bd --readonly --sandbox` as bd; its output goes in judge/sources/ for the
+      judge to read, and one that fails, times out or prints nothing is named in summary.md. When it doesn't, or a sprint section it
       sets leaves out a bead now in that wave, the run is partial: the reasons go in <run dir>/partial
       and every op becomes a proposal ("backlog not fully read"). Either way summary.md is the
       judge's summary with what workbench did: a lead line when nothing was applied, the run is
@@ -406,6 +409,12 @@ def finish_summary(run_dir, base, root, lead, applied):
     if applied:
         parts.append("## What workbench did\n" + "\n".join(applied) + "\n")
     tail = []
+    try:
+        with open(os.path.join(run_dir, "inputs.json"), encoding="utf-8") as f:
+            sources = json.load(f).get("sources") or []
+    except (OSError, ValueError, AttributeError):
+        sources = []
+    tail += [f"Source `{r['command']}` (sources.md) could not be read: {r['why']}" for r in sources if not r.get("ok")]
     n = earlier_unreviewed(base, run_dir)
     if n:
         tail.append(f"{n} earlier runs not yet reviewed")
@@ -536,6 +545,8 @@ def groom_in(space, base, run_dir):
         # the judge can't write, so wb-groom can tell whether the judge read to the end
         backlog["beads"] = wb_groom.write_backlog(fields["backlog"], beads, backlog["end"])
         wb_groom.write_judge_bd(run_dir, root, BD)
+        sources = wb_groom.render_sources(wb_groom.source_commands(plan_dir), root, BD, run_dir, judge_dir)
+        fields["sources"] = wb_groom.sources_line(sources, judge_dir)
         argv = wb_groom.judge_argv(os.environ.get("WB_CLAUDE", "claude"), judge_bd, root, plan_dir, judge_dir,
                                    fill_prompt(fields))
         write_json(os.path.join(run_dir, "inputs.json"), {
@@ -545,7 +556,7 @@ def groom_in(space, base, run_dir):
             "claude_config": space["claude_config"],
             "judge_env": sorted(space["judge_env"]),  # names only: a value may be a credential
             "started_at": datetime.datetime.now().isoformat(timespec="seconds"),
-            "backlog": backlog, "judge_argv": argv})
+            "backlog": backlog, "sources": sources, "judge_argv": argv})
     except OSError as e:
         return stop(EXIT_RUN_DIR, "the run could not be set up; nothing applied", f"{e}")
     try:

@@ -20,7 +20,8 @@ The plan is four markdown files the owner keeps in PLAN. Read each one that exis
    recognise them by judgement (money, legal, compliance, customer satisfaction, production).
 3. calendar.md: dated obligations (payments, filings, renewals, promised dates) and what they touch.
 4. sources.md: what else to read. Read the PROTOCOL file too, when one is named. A source you can't
-   read goes under process_notes; never skip it silently.
+   read goes under process_notes; never skip it silently. Its `run:` commands were run for you
+   before you started (bd read-only), so don't run them; read their output instead: {sources}
 If the plan state is not "ok" or "due", or goals.md is missing, infer the goals from the epics,
 docs and recent closes, mark each one inferred, and say so first in the summary: they are a draft
 for the monthly strategy conversation, not settled.

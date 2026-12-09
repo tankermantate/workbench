@@ -589,6 +589,38 @@ assert_contains "summary: a store on a shared remote says so" "$(cat "$R/summary
 assert_not_contains "summary: a fresh plan does not ask for strategy" "$(cat "$R/summary.md")" "strategy session needed"
 assert_not_contains "summary: no earlier runs, no count" "$(cat "$R/summary.md")" "earlier run"
 
+# sources.md `run:` lines: wb-groom runs them before the judge, bd read-only, and hands over the output
+assert_eq "sources: run: lines, list item or not, backticks (and a note after) or not; other lines ignored" \
+  "$(mkdir -p "$T/sp"; printf -- '- docs/X.md in the repo\n- run: `scripts/a.sh gated` (a note)\nrun: scripts/b.sh\n  * run: `c d`\nnot run: x\n' > "$T/sp/sources.md"; py "print(g.source_commands('$T/sp'))")" \
+  "['scripts/a.sh gated', 'scripts/b.sh', 'c d']"
+assert_eq "sources: no plan dir, no commands" "$(py "print(g.source_commands(None))")" "[]"
+mkdir -p "$T/rb/scripts"
+printf '#!/bin/sh\nprintf "\\033[1mOVERVIEW\\033[0m %%s\\n" "$1"\nbd list -n 0 --json >/dev/null && echo "bd ok"\n' > "$T/rb/scripts/ov.sh"
+printf '#!/bin/sh\necho broken >&2\nexit 3\n' > "$T/rb/scripts/bad.sh"
+printf '#!/bin/sh\n' > "$T/rb/scripts/empty.sh"
+chmod +x "$T/rb/scripts/"*.sh; printf '#!/bin/sh\necho outside\n' > "$T/outside.sh"; chmod +x "$T/outside.sh"
+printf -- '- run: `scripts/ov.sh money`\n- run: scripts/bad.sh\n- run: scripts/empty.sh\n- run: ../outside.sh\n' > "$P/beta/sources.md"
+reset_stores; : > "$T/claude.log"; : > "$T/bd.log"
+groom beta >/dev/null 2>&1
+RS="$(newest beta)"
+assert_eq "sources: the output is in the judge's dir, colours stripped" "$(sed 1d "$RS/judge/sources/1-ov.sh.txt")" "OVERVIEW money
+bd ok"
+assert_contains "sources: ... headed by the command" "$(head -1 "$RS/judge/sources/1-ov.sh.txt")" "# scripts/ov.sh money"
+assert_contains "sources: the script's bd is bd --readonly --sandbox" "$(cat "$RS/source-bin/bd")" "--readonly --sandbox \"\$@\""
+assert_eq "sources: ... and the judge can't write it" "$(ls -l "$RS/source-bin/bd" | cut -c1-10)" "-r-xr-xr-x"
+assert_eq "sources: only the one that read is written" "$(ls "$RS/judge/sources")" "1-ov.sh.txt"
+assert_contains "sources: the prompt points the judge at the output" "$(jl "a[-1]")" "\`scripts/ov.sh money\` -> $RS/judge/sources/1-ov.sh.txt"
+assert_contains "sources: a failing one is in the prompt with why" "$(jl "a[-1]")" "\`scripts/bad.sh\` could not be read: exited 3: broken"
+assert_contains "sources: ... and in summary.md" "$(cat "$RS/summary.md")" "Source \`scripts/bad.sh\` (sources.md) could not be read: exited 3: broken"
+assert_contains "sources: one that prints nothing is reported" "$(cat "$RS/summary.md")" "\`scripts/empty.sh\` (sources.md) could not be read: printed nothing"
+assert_contains "sources: one outside the space root is not run" "$(cat "$RS/summary.md")" "\`../outside.sh\` (sources.md) could not be read: not run: must name a script inside the space root"
+assert_eq "sources: recorded in inputs.json" "$(python3 -c "import json; print([r['ok'] for r in json.load(open('$RS/inputs.json'))['sources']])")" "[True, False, False, False]"
+assert_eq "sources: the judge's rules are unchanged (bd-readonly, scoped Read/Edit)" \
+  "$(jl "sorted(json.loads(a[a.index('--settings') + 1])['permissions']['allow']) == sorted(['Bash($RS/bd-readonly:*)', 'Read(/$(cd "$T/rb" && pwd -P)/**)', 'Read(/$P/beta/**)', 'Read(/$RS/judge/**)', 'Edit(/$RS/judge/**)'])")" "True"
+assert_eq "sources: no placeholder left in the prompt" "$(jl "__import__('re').findall(r'\{[a-z_]+\}', a[-1])")" "[]"
+rm -f "$P/beta/sources.md"; rm -rf "$T/rb/scripts"
+assert_contains "sources: none named says so in the prompt" "$(: > "$T/claude.log"; groom beta >/dev/null 2>&1; jl "a[-1]")" "none (sources.md has no run: lines)"
+
 # beta: no claude_config, so the judge gets none, even with one in the environment
 : > "$T/claude.log"
 CLAUDE_CONFIG_DIR="$T/elsewhere" groom beta >/dev/null 2>&1
