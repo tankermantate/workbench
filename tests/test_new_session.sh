@@ -37,6 +37,11 @@ cat > "$A/.beads/fake.json" <<EOF
  {"id":"acme-b16","title":"Opened again after a resume","issue_type":"task","status":"in_progress","metadata":{"wb_worktree":"$T/pr-wt4"}},
  {"id":"acme-b17","title":"From a fork","issue_type":"task","status":"open"},
  {"id":"acme-b18","title":"On the main checkout","issue_type":"task","status":"open"},
+ {"id":"acme-b19","title":"Left behind","issue_type":"task","status":"open"},
+ {"id":"acme-b20","title":"Left with a session","issue_type":"task","status":"open"},
+ {"id":"acme-b21","title":"Left and taken","issue_type":"task","status":"open"},
+ {"id":"acme-b22","title":"Holds the leftover","issue_type":"task","status":"in_progress","metadata":{"wb_worktree":"$T/wts/acme-left-and-taken"}},
+ {"id":"acme-b23","title":"Left as a plain folder","issue_type":"task","status":"open"},
  {"id":"acme-b7","title":"Forced","issue_type":"task","status":"in_progress","metadata":{"wb_worktree":"$T/elsewhere"}}]
 EOF
 git -C "$A" add app .beads; git -C "$A" commit -q -m app; git -C "$A" push -q
@@ -434,6 +439,48 @@ assert_eq "PR branch in the main checkout: exit 1" "$rc" "1"
 assert_contains "PR branch in the main checkout: says so" "$out" "main checkout"
 assert_not_contains "PR branch in the main checkout: no --force" "$out" "--force"
 git -C "$A" worktree remove --force "$T/pr-wt3"; git -C "$A" worktree remove --force "$T/pr-wt4"
+
+# --- the bead's own worktree, left behind by an earlier session with no pull request (wb-vz7):
+# its path and branch are the ones new-session would make, so carry on in it, behind the same
+# guards as a pull request's (a live session, another bead in progress there)
+"$NS" acme-b19 --space acme --no-launch >/dev/null 2>&1
+LW="$W/acme-left-behind"
+: > "$FAKE_BD_LOG"; rm -f "$HOOK_OUT"
+out="$("$NS" acme-b19 --space acme --no-launch 2>&1)"; rc=$?
+assert_eq "own leftover worktree: resumes (exit 0)" "$rc" "0"
+assert_eq "own leftover worktree: last line is its project folder" "$(printf '%s\n' "$out" | tail -1)" "WORKTREE_DIR=$LW/app"
+assert_contains "own leftover worktree: tells the launcher it's a resume" "$out" "WORKTREE_RESUMED=1"
+assert_contains "own leftover worktree: says it carries on there" "$out" "carrying on there"
+assert_not_contains "own leftover worktree: makes nothing" "$out" "creating worktree"
+assert_contains "own leftover worktree: claimed there" "$(cat "$FAKE_BD_LOG")" \
+  "update acme-b19 --claim --append-notes Branch: feat/left-behind (worktree at $LW)"
+if [ ! -e "$HOOK_OUT" ]; then ok "own leftover worktree: on_create not run again"; else bad "own leftover worktree: on_create ran"; fi
+# a Claude session live in it: refuse
+"$NS" acme-b20 --space acme --no-launch >/dev/null 2>&1
+SW20="$W/acme-left-with-a-session"
+printf '{"pid": 99103, "sessionId": "sid", "cwd": "%s/app", "startedAt": 1}' "$SW20" > "$CFGL/sessions/99103.json"
+: > "$FAKE_BD_LOG"
+out="$(FAKE_PS_OUT="$T/psl.out" CLAUDE_CONFIG_DIR="$CFGL" "$NS" acme-b20 --space acme --no-launch 2>&1)"; rc=$?
+rm -f "$CFGL/sessions/99103.json"
+assert_eq "own leftover with a live session: exit 1" "$rc" "1"
+assert_contains "own leftover with a live session: says a session is open there" "$out" "session is open"
+assert_not_contains "own leftover with a live session: not claimed" "$(cat "$FAKE_BD_LOG")" "--claim"
+# another bead in progress there: it's that bead's worktree now
+WB_PR_CHECK=0 "$NS" acme-b21 --space acme --no-launch >/dev/null 2>&1
+: > "$FAKE_BD_LOG"
+out="$("$NS" acme-b21 --space acme --no-launch 2>&1)"; rc=$?
+assert_eq "own leftover another bead holds: exit 1" "$rc" "1"
+assert_contains "own leftover another bead holds: names it" "$out" "acme-b22"
+assert_not_contains "own leftover another bead holds: not claimed" "$(cat "$FAKE_BD_LOG")" "--claim"
+# --force skips those guards, so it never resumes: still refused
+out="$("$NS" acme-b19 --space acme --force --no-launch 2>&1)"; rc=$?
+assert_eq "own leftover, --force: refused" "$rc:$(printf '%s' "$out" | grep -c 'already exists')" "1:1"
+# the path is there but isn't a worktree on the bead's branch: refused as before
+mkdir -p "$W/acme-left-as-a-plain-folder"
+out="$("$NS" acme-b23 --space acme --no-launch 2>&1)"; rc=$?
+assert_eq "path that isn't its worktree: exit 1" "$rc" "1"
+assert_contains "path that isn't its worktree: says so" "$out" "already exists"
+assert_not_contains "path that isn't its worktree: no resume" "$out" "WORKTREE_RESUMED"
 
 # --- the space's own claim_check, with the bead and branch
 out="$(CC_RC=1 "$NS" acme-b6 --space acme --no-launch 2>&1)"; rc=$?
