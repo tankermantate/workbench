@@ -58,7 +58,11 @@ listing the space keys.
    (`git rev-parse --show-toplevel`); the project folder is where `root` sits inside it
    (`--show-prefix`, empty at the repo top). `root` not in a git repo: error, nothing created.
 2. **Pre-checks.** The worktree path already exists, or the branch is checked out in another
-   worktree: error, exit 1, nothing created.
+   worktree: error, exit 1, nothing created. One exception (wb-vz7): in bead shape without
+   `--force`, a path that is a linked worktree on the bead's own branch is that bead's, left by an
+   earlier session that opened no pull request. It is no refusal but a resume, like a pull
+   request's (step 3b): the same guards (no Claude session open in it, no other bead in progress
+   there) and the same skipped steps.
 3. **Base.** If the repo has an `origin` remote: switch gh to `gh_account` if set (below), `git fetch
    origin`, best-effort `git pull --ff-only` of the main checkout (a failure is a note, as today),
    and branch from `origin/<default>`. When that pull moves the workbench's own checkout (the one
@@ -101,7 +105,7 @@ listing the space keys.
      with its work, and is left as it was;
    - the space's `claim_check` hook (below) exits non-zero.
 4. **Create** the worktree on the new branch. A resume skips this, and step 6: the worktree was set
-   up when it was made. The beads link and the claim (naming the pull request's branch and
+   up when it was made. The beads link and the claim (naming the resumed worktree's branch and
    worktree) still run, so the next open finds it claimed there. With `--no-launch` a resume adds
    a `WORKTREE_RESUMED=1` line before `WORKTREE_DIR=`; the launcher then starts Claude with
    `--continue` when the folder has a conversation (as for a claimed bead), else on the bead's

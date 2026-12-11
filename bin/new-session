@@ -85,9 +85,21 @@ WT_DIR=${WB_WORKTREES_DIR:-$HOME/.worktrees}
 WORKTREE="$WT_DIR/$S_KEY-${BRANCH#*/}"
 
 # ---- pre-checks: nothing is created if these fail
-[ ! -e "$WORKTREE" ] || die "worktree path already exists: $WORKTREE" 1
 LIST=$(git -C "$REPO" worktree list --porcelain)
-if grep -qxF "branch refs/heads/$BRANCH" <<< "$LIST"; then
+# The bead's own worktree, left by an earlier session that opened no pull request (wb-vz7): a
+# linked worktree at this very path on this very branch. Carried on in below, behind the same
+# guards as a pull request's (wb-1dr). Not with --force, which skips those guards.
+OWN_WT=0
+if [ -n "$BEAD" ] && [ "$FORCE" -eq 0 ] && [ -d "$WORKTREE" ]; then
+  real=$(cd "$WORKTREE" && pwd -P)
+  if printf '%s\n' "$LIST" | awk -v w1="worktree $WORKTREE" -v w2="worktree $real" \
+       -v b="branch refs/heads/$BRANCH" \
+       '/^worktree /{n++; here=($0 == w1 || $0 == w2) && n > 1} $0 == b && here {f=1} END {exit !f}'; then
+    OWN_WT=1
+  fi
+fi
+[ "$OWN_WT" = 1 ] || [ ! -e "$WORKTREE" ] || die "worktree path already exists: $WORKTREE" 1
+if [ "$OWN_WT" = 0 ] && grep -qxF "branch refs/heads/$BRANCH" <<< "$LIST"; then
   die "branch '$BRANCH' is already checked out in another worktree" 1
 fi
 
@@ -131,7 +143,7 @@ held() {
   else echo "             Nothing was made. If that claim is stale, start anyway with: new-session $BEAD --force" >&2; fi
   exit 1
 }
-RESUME=0
+RESUME=0; RESUME_KIND=""
 if [ -n "$BEAD" ] && [ "$FORCE" -eq 1 ]; then
   echo "  note: --force: not checking whether $BEAD is held elsewhere." >&2
 elif [ -n "$BEAD" ]; then
@@ -225,15 +237,20 @@ for p in json.loads(sys.stdin.read() or "[]"):
         0) held "an open pull request names it: $urls" \
              "Its branch has no worktree on this Mac. To carry on there, check it out:$howto
 $then_do. Or close that pull request first." noforce ;;
-        1) RESUME=1
+        1) RESUME=1; RESUME_KIND=pr
            RESUME_WT=$(printf '%s' "$found" | cut -f1)
            RESUME_BRANCH=$(printf '%s' "$found" | cut -f2)
-           RESUME_URL=$(printf '%s' "$found" | cut -f3) ;;
+           RESUME_URL=$(printf '%s' "$found" | cut -f3)
+           RESUME_WHAT="$RESUME_URL is on $RESUME_BRANCH, with a worktree here" ;;
         *) held "open pull requests name it, each with a worktree here: $urls" \
              "$(printf '%s\n' "$found" | cut -f1 | sed 's/^/  /')
 Carry on in the right one (cd to it and run claude --continue), or close the others first." noforce ;;
       esac
     fi
+  fi
+  if [ "$RESUME" = 0 ] && [ "$OWN_WT" = 1 ]; then
+    RESUME=1; RESUME_KIND=own; RESUME_WT=$WORKTREE; RESUME_BRANCH=$BRANCH
+    RESUME_WHAT="$BEAD's branch $BRANCH has a worktree here, left by an earlier session"
   fi
   # 1, refused now: in progress in another worktree, unless it is the one this resume carries on in
   if [ -n "$HELD_IN" ] && ! { [ "$RESUME" = 1 ] \
@@ -246,9 +263,9 @@ Carry on in the right one (cd to it and run claude --continue), or close the oth
     live=$(python3 "$WB_HOME/lib/wb_live.py" sessions-in "$RESUME_WT" 2>&1) && lrc=0 || lrc=$?
     case $lrc in
       0) ;;
-      1) held "$RESUME_URL is on $RESUME_BRANCH, and a Claude session is open in its worktree $RESUME_WT (pid $live)." \
+      1) held "$RESUME_WHAT, and a Claude session is open in it, $RESUME_WT (pid $live)." \
               "Go to that tab (wb-tabs lists them)." noforce ;;
-      *) held "$RESUME_URL is on $RESUME_BRANCH, with a worktree here, but whether a Claude session is open in it can't be told: $live" \
+      *) held "$RESUME_WHAT, but whether a Claude session is open in it can't be told: $live" \
               "Carry on there by hand: cd $(ws_quote "$RESUME_WT") && claude --continue" noforce ;;
     esac
     # Another bead in progress there: the worktree is that bead's, whatever the title says (wb-cq1).
@@ -260,16 +277,22 @@ Carry on in the right one (cd to it and run claude --continue), or close the oth
       && hrc=0 || hrc=$?
     hmsg=$(cat "$herr"); rm -f "$herr"
     if [ "$hrc" != 0 ]; then
-      held "$RESUME_URL is on $RESUME_BRANCH, with a worktree here, but which bead holds that worktree can't be told: ${hmsg:-wb-backlog exit $hrc}" \
+      held "$RESUME_WHAT, but which bead holds that worktree can't be told: ${hmsg:-wb-backlog exit $hrc}" \
            "Carry on there by hand: cd $(ws_quote "$RESUME_WT") && claude --continue" noforce
     fi
     others=$( { printf '%s\n' "$holders" | grep -vxF "$BEAD" || true; } | sed '/^$/d' | tr '\n' ' ')
     if [ -n "$others" ]; then
-      held "$RESUME_URL is on $RESUME_BRANCH, but its worktree $RESUME_WT is ${others% }'s (in progress there)." \
-           "If that pull request is $BEAD's work, finish ${others% } or set it back to open first, then open $BEAD again." noforce
+      if [ "$RESUME_KIND" = pr ]; then then_do="If that pull request is $BEAD's work, finish"
+      else then_do="Finish"; fi
+      held "$RESUME_WHAT, but that worktree, $RESUME_WT, is ${others% }'s (in progress there)." \
+           "$then_do ${others% } or set it back to open first, then open $BEAD again." noforce
     fi
     WORKTREE=$RESUME_WT; BRANCH=$RESUME_BRANCH
-    echo "→ $RESUME_URL names $BEAD and its branch $BRANCH is checked out at $WORKTREE: carrying on there"
+    if [ "$RESUME_KIND" = pr ]; then
+      echo "→ $RESUME_URL names $BEAD and its branch $BRANCH is checked out at $WORKTREE: carrying on there"
+    else
+      echo "→ $BEAD's own worktree is still at $WORKTREE, on $BRANCH: carrying on there"
+    fi
   fi
   # 3. The space's own check (claim_check), in the main checkout's project folder: any exit
   #    but 0 refuses, a can't-tell (exit 2, say) included.
@@ -284,17 +307,19 @@ Carry on in the right one (cd to it and run claude --continue), or close the oth
   fi
 fi
 
-# What a failure past this point says of the worktree. A resumed one is the pull request's, with
-# its work and conversation: never offer to remove it (wb-cq1).
+# What a failure past this point says of the worktree. A resumed one is the pull request's, or
+# an earlier session's, with its work and conversation: never offer to remove it (wb-cq1).
 left_behind() {
-  if [ "$RESUME" = 1 ]; then
+  if [ "$RESUME" = 1 ] && [ "$RESUME_KIND" = own ]; then
+    echo "             The worktree is an earlier session's on $BEAD, and was left as it was (but for its .beads redirect): $WORKTREE" >&2
+  elif [ "$RESUME" = 1 ]; then
     echo "             The worktree is the pull request's, with its work, and was left as it was (but for its .beads redirect): $WORKTREE" >&2
   else
     echo "             The worktree is at $WORKTREE; remove it with: end-session --force $WORKTREE" >&2
   fi
 }
 
-# ---- create (a resumed worktree exists already: the pull request's, found above)
+# ---- create (a resumed worktree exists already: the pull request's or the bead's own, found above)
 if [ "$RESUME" = 0 ]; then
   echo "→ creating worktree at $WORKTREE on branch $BRANCH (from $BASE)"
   mkdir -p "$WT_DIR"
