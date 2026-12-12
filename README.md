@@ -379,7 +379,8 @@ The launcher has it under `✦ more: …` as `Sync the roadmap page`. The page s
 account the session runs as (`SPACE` picks a space's `claude_config`). Changes from the page keep
 the same rules as Claude Desktop. A bead that changed on the Mac since the page last synced keeps
 the Mac's version, and the page says the change wasn't applied. The page holds a copy of the tasks
-it shows; its access rules let only you (and anyone you make an Editor) read it. Spec:
+it shows, as files anyone who can open the page can read, so keep it shared with no one: a sync
+stops when the page is shared. Spec:
 `docs/specs/2026-11-27-roadmap-view-design.md`.
 
 ## Configuration

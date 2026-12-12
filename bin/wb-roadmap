@@ -251,14 +251,20 @@ def edits_from_file(path):
         rows = json.loads(text) if text.lstrip().startswith("[") else None
     except ValueError:
         rows = None
+    unreadable = []
     if rows is None:
         rows = []
-        for line in text.splitlines():
-            if line.strip():
-                try:
-                    rows.append(json.loads(line))
-                except ValueError:
-                    rows.append(None)
+        for n, line in enumerate(text.splitlines(), 1):
+            if not line.strip():
+                continue
+            try:
+                rows.append(json.loads(line))
+            except ValueError:
+                # The wrapper tags db_list prints around documents are no edits. Anything else may be
+                # an edit cut short as the session wrote the file: no id to mark it on the page by,
+                # so it's reported, and left queued for the next sync.
+                if not re.match(r"\s*</?untrusted-document", line):
+                    unreadable.append({"line": n, "text": line.strip()[:80]})
     out = []
     for r in rows if isinstance(rows, list) else [rows]:
         # Not a document (db_list's summary line, a stray wrapper): nothing on the page to mark.
@@ -268,16 +274,16 @@ def edits_from_file(path):
             out.append((r["id"], _as_edit(r)))
         except ValueError as err:
             out.append((r["id"], err))
-    return out
+    return out, unreadable
 
 
 def cmd_apply(src):
     acct, spaces = persona_spaces()
     taken = set()
     docs = {doc_id(s["label"], taken): s for s in spaces}
-    edits = []
+    edits, unreadable = [], []
     if os.path.isfile(src):
-        edits = edits_from_file(src)
+        edits, unreadable = edits_from_file(src)
     else:   # a folder of <id>.json, as ArtifactData's list saves them with out_dir
         edir = os.path.join(src, "edits")
         files = sorted(f for f in os.listdir(edir) if f.endswith(".json")) if os.path.isdir(edir) else []
@@ -305,7 +311,10 @@ def cmd_apply(src):
         if status == "applied":
             record_applied(eid, acct, e, msg)
         results.append({"edit": eid, "status": status, "message": msg})
-    print(json.dumps({"results": results}, indent=1 if results else None, ensure_ascii=False))
+    out = {"results": results}
+    if unreadable:
+        out["unreadable"] = unreadable
+    print(json.dumps(out, indent=1 if results or unreadable else None, ensure_ascii=False))
 
 
 # --- url, page, sync ---
