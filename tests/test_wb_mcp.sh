@@ -281,6 +281,39 @@ unchanged "... nor spaces.toml touched"
 desktop_as "$ME"
 unset WB_BD
 
+# --- a store above the space's root (a space in a subfolder of the repo holding .beads) ---
+NEST=44444444-eeee-4eee-8eee-000000000004
+mkdir -p "$T/nest-cfg" "$T/mono/.git" "$T/mono/app" "$T/loose/repo/.git" "$T/loose/repo/sub"
+printf '{"oauthAccount":{"accountUuid":"%s"}}' "$NEST" > "$T/nest-cfg/.claude.json"
+mkstore "$T/mono" "$T/loose"
+printf '[{"id":"mono-1","title":"Monorepo task","status":"open","priority":2,"issue_type":"task","labels":[]}]' > "$T/mono/.beads/fake.json"
+printf '[{"id":"loose-1","title":"Not ours","status":"open","priority":2,"issue_type":"task","labels":[]}]' > "$T/loose/.beads/fake.json"
+cp "$T/spaces.toml" "$T/spaces.nest-before"
+cat >> "$T/spaces.toml" <<EOF
+[[space]]
+name = "nested"
+root = "$T/mono/app"
+beads = true
+claude_config = "$T/nest-cfg"
+[[space]]
+name = "abovegit"
+root = "$T/loose/repo/sub"
+claude_config = "$T/nest-cfg"
+EOF
+desktop_as "$NEST"
+out="$(call list_spaces)"
+assert_contains "a store at the repo top, above the space's root: the space is seen" "$out" '"nested"'
+assert_not_contains "... but not a store above the space's repo (someone else's)" "$out" '"abovegit"'
+assert_contains "... and its tools work: list_beads" "$(call list_beads '{"space":"nested"}')" '"mono-1"'
+assert_contains "... show_bead" "$(call show_bead '{"space":"nested","id":"mono-1"}')" "Monorepo task"
+call update_bead '{"space":"nested","id":"mono-1","priority":1}' >/dev/null
+assert_eq "... update_bead writes to that store" \
+  "$(python3 -c "import json; print(json.load(open('$T/mono/.beads/fake.json'))[0]['priority'])")" "1"
+out="$("$MCP" check 2>&1)"
+assert_contains "check: lists the space on Desktop's account" "$out" "  nested"
+assert_not_contains "... not the one with no store of its own" "$out" "abovegit"
+cp "$T/spaces.nest-before" "$T/spaces.toml"; desktop_as "$ME"
+
 # --- connect / check / disconnect ---
 CFG="$T/desktop/claude_desktop_config.json"
 printf '{"preferences":{"sidebarMode":"chat"},"mcpServers":{"other":{"command":"x"}}}' > "$CFG"

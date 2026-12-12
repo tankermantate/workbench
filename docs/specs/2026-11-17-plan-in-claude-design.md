@@ -38,7 +38,8 @@ terminal. The first version is the Claude Desktop app.
 
 On every tool call (Desktop can switch account while running), the server reads Desktop's account
 and keeps the spaces whose `claude_config` account matches and that have a bead store (`beads` not
-`false`, and a `.beads` folder). If Desktop's account can't be read, or no space matches, every tool
+`false`, and a `.beads` store in the space's root or a folder above it, up to its git repo's top,
+the way bd itself finds one; bd then runs in that folder). If Desktop's account can't be read, or no space matches, every tool
 refuses and says how to fix it. A space is named by its label, never by a path.
 
 `create_space` is the one exception: it needs Desktop's account but not a visible space, since a

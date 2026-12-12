@@ -67,9 +67,7 @@ def session_account():
 
 def persona_spaces():
     acct = session_account()
-    spaces = [s for s in mcp.all_spaces()
-              if s["beads"] != "false" and os.path.isdir(os.path.join(s["root"], ".beads"))
-              and mcp.config_account(s["claude_config"]) == acct]
+    spaces = [s for s in mcp.with_store(mcp.all_spaces()) if mcp.config_account(s["claude_config"]) == acct]
     if not spaces:
         raise Refused("no workbench space belongs to the account this session runs as.")
     return acct, spaces
@@ -102,7 +100,7 @@ def task(b, open_ids, protected):
 def space_doc(s):
     state, labels, _ = mcp.protection(s["label"])
     every = state in ("missing", "stale")
-    data = wb_groom._json_list(mcp.bd(s["root"], "list", "-n", "0", "--json"))
+    data = wb_groom._json_list(mcp.bd(s["store"], "list", "-n", "0", "--json"))
     if data is None:
         raise Refused(f"bd list in {s['label']} did not return a list of beads.")
     beads = [b for b in data if isinstance(b, dict) and b.get("id") and b.get("status") != "closed"]
