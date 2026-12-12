@@ -19,7 +19,8 @@ on the web or the phone can reach a server on your Mac.
   server would make sync continuous, but it breaks "your data stays with you" and isn't planned.
 - The page's round trip was tried live: the page queued an edit, the session read it back with
   `ArtifactData list` (`out_dir` saves each document's body as plain JSON), and a reader with
-  Contributor access saw nothing under the rules below.
+  Contributor access saw nothing under the rules below. (That held while the spaces lived in the
+  database; files published beside the page aren't under its rules: see Access rules.)
 - Size: the largest real space's open beads came to about 65 KB, so one document per space fits.
 
 ## What changed (2026-12-12, wb-kvx.2.1)
@@ -56,8 +57,16 @@ Spaces show as tabs; each space's beads are in lanes (in progress, ready, waitin
 later) by priority. A protected bead's priority picker only goes up. Queued changes show on their
 bead until the next sync; one that couldn't be applied shows why, with Dismiss.
 
-Access rules: `[{path: "", read: "admin", write: "admin"}]`, so only the owner and Editors read
-or write anything. Shared with someone as Viewer or Contributor, the page shows them nothing.
+Access rules: `[{path: "", read: "admin", write: "admin"}]` on the database, so only the owner and
+Editors read or write the edits queue. The rules don't cover the files published beside the page:
+the page `fetch()`es them from the reader's own browser, so anyone who can open the page can fetch
+`data/index.json` and every space's file. That can't be ruled out by a test, it's how the page
+works. So the page stays shared with no one: the sync checks who it's shared with before it reads
+or publishes anything (claude-artifacts `get_artifact`'s `read` must be `owner`; with only the
+Artifact tool, its `read` of the page must show no sharing) and stops if it's shared, saying the
+files already published stay readable until the page is made private in claude.ai; no session
+tool can change sharing. If neither tool says who the page is shared with, the session stops and
+asks whether to go on (wb-kvx.2.2).
 
 **`bin/wb-roadmap`** (python, stdlib):
 
@@ -68,6 +77,9 @@ or write anything. Shared with someone as Viewer or Contributor, the page shows 
 - `apply SRC`: applies the edits oldest first, and prints one result per edit: applied, conflict
   or refused. SRC is a folder of `edits/<id>.json` (as `ArtifactData list` saves them with
   `out_dir`) or one file of `db_list`'s `{id, data, version}` lines (or a JSON list of them).
+  A line of that file that doesn't parse, other than db_list's `<untrusted-document…>` wrapper
+  tags, is listed under `unreadable` with its line number: it may be an edit cut short as the
+  session wrote the file, has no id to mark on the page, and stays queued for the next sync.
 - `url [URL]`: the page's link for this account, in `~/.config/workbench/roadmap.json`.
 - `page`: the page's source path.
 - `sync [SPACE]`: starts `claude` with `prompts/roadmap-sync.txt`, on SPACE's `claude_config`.
@@ -75,7 +87,7 @@ or write anything. Shared with someone as Viewer or Contributor, the page shows 
 
 The session (the prompt): find which tool set it has (`ArtifactData` with the Artifact tool, or
 claude-artifacts' `db_*` with `publish_files`) and stop if neither; publish the page if there's
-none yet; list `edits` (to a folder, or to one file); `wb-roadmap apply`; delete applied edits,
+none yet, or else stop if it's shared with anyone (Access rules); list `edits` (to a folder, or to one file); `wb-roadmap apply`; delete applied edits,
 and mark the rest with `{status, reason}`, pinned to the versions it read; `wb-roadmap export`;
 republish the page with its `publish` files from disk (removing files of spaces the account no
 longer has), check the `db` capability survived, and delete any old `spaces` documents.

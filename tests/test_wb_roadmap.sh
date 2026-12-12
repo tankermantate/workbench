@@ -180,6 +180,12 @@ assert_contains "... a document that isn't an edit is refused (it shows on the p
 assert_eq "... something that isn't a document is left out: nothing on the page to mark" "$(printf '%s' "$out" | python3 -c 'import json,sys; print(len(json.load(sys.stdin)["results"]))')" "2"
 printf '%s\n%s\n' '{"docs":[],"nextCursor":""}' '<untrusted-document-x>' > "$T/wrapped.jsonl"
 assert_eq "apply FILE: db_list's summary and a wrapper line are no edits" "$("$RM" apply "$T/wrapped.jsonl")" '{"results": []}'
+# a line that doesn't parse may be an edit cut short when the session wrote the file: it has no id
+# to mark on the page, so apply reports it beside the results instead of dropping it unseen
+printf '%s\n%s\n%s\n' '<untrusted-document-x>' '{"id":"j5","data":{"space":"acme","bead":"acme-3","kind":"upd' '</untrusted-document-x>' > "$T/cut.jsonl"
+out="$("$RM" apply "$T/cut.jsonl")"
+assert_eq "apply FILE: a line that doesn't parse is reported, with its line number" "$(printf '%s' "$out" | python3 -c 'import json,sys; u=json.load(sys.stdin)["unreadable"]; print(len(u), u[0]["line"], u[0]["text"][:9])')" '1 2 {"id":"j5'
+assert_eq "... and is no result (nothing to mark on the page)" "$(printf '%s' "$out" | python3 -c 'import json,sys; print(len(json.load(sys.stdin)["results"]))')" "0"
 printf '' > "$T/empty.jsonl"
 assert_eq "apply FILE: an empty file is no edits" "$("$RM" apply "$T/empty.jsonl")" '{"results": []}'
 assert_eq "apply: no edits folder is no edits" "$(rm -rf "$E"; mkdir -p "$E"; "$RM" apply "$E")" '{"results": []}'
@@ -199,6 +205,8 @@ export FAKE_CLAUDE_LOG="$T/claude.log"
 out="$("$RM" sync)"
 assert_contains "sync: starts Claude" "$out" "FAKE-CLAUDE"
 assert_contains "sync: with the sync prompt" "$out" "wb-roadmap export"
+assert_contains "sync: the prompt refuses a page shared beyond its owner (its files are readable by whoever opens it)" "$out" "read isn't owner, stop"
+assert_contains "sync: the prompt says to report lines apply couldn't read" "$out" "unreadable"
 assert_contains "sync: naming the saved page" "$out" "https://claude.ai/artifact/abc123"
 "$RM" sync work >/dev/null
 assert_eq "sync SPACE: on that space's account" "$(tail -1 "$T/claude.log" | python3 -c 'import json,sys; print(json.load(sys.stdin)["config"])')" "$T/work-cfg"
