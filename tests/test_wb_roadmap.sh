@@ -53,6 +53,15 @@ assert_eq "export: exits 0" "$rc" "0"
 assert_eq "export: one document per space of this account" "$(cd "$T/out/spaces" && ls | LC_ALL=C sort | tr '\n' ' ')" "Other-Things.json acme.json "
 assert_contains "export: says which documents to write" "$out" '"acme"'
 assert_contains "export: ... and the account they belong to" "$out" "$ME"
+# the page fetches its spaces as files published beside it (index.json says which), so a sync never
+# passes a space's document through the model
+I="$T/out/index.json"
+assert_eq "export: an index of the page's files, a skipped space's kept (its last file stays served)" "$(doc "$I" 'd["spaces"]')" "['acme', 'Other-Things', 'broken']"
+assert_eq "... where each one is served" "$(doc "$I" 'd["files"]["acme"]')" "data/spaces/acme.json"
+assert_not_contains "... a skipped space isn't republished" "$out" '"as": "data/spaces/broken.json"' 
+assert_contains "export: lists the files to publish, served path and file" "$out" '"as": "data/spaces/acme.json"'
+assert_contains "... the index too" "$out" '"as": "data/index.json"'
+assert_contains "... from the files on disk" "$out" "\"path\": \"$T/out/spaces/acme.json\""
 A="$T/out/spaces/acme.json"
 assert_eq "export: the space's own name" "$(doc "$A" 'd["space"]')" "acme"
 assert_eq "export: open beads only" "$(doc "$A" '" ".join(t["id"] for t in d["tasks"])')" "acme-1 acme-2 acme-3 acme-5"
@@ -91,7 +100,7 @@ assert_contains "... saying why" "$out" "account"
 assert_eq "... writing nothing" "$(ls "$T/out2/spaces" 2>/dev/null | wc -l | tr -d ' ')" "0"
 
 # --- apply ---
-# edit ID JSON: one document as ArtifactData's out_dir saves it, <dir>/edits/<id>.json
+# edit ID JSON: one document as ArtifactData's out_dir saves it, <dir>/edits/<id>.json (set A)
 E="$T/edits"
 edit() { mkdir -p "$E/edits"; printf '%s' "$2" > "$E/edits/$1.json"; }
 apply() { rm -rf "$E"; mkdir -p "$E"; while [ $# -gt 1 ]; do edit "$1" "$2"; shift 2; done; "$RM" apply "$E"; }
@@ -156,6 +165,23 @@ out="$(apply s3 '{"space":"acme","bead":"acme-1","kind":"update","base":"2026-10
 assert_contains "apply: ... but in a later sync that base is out of date: a conflict" "$(printf '%s' "$out" | result s3)" "conflict: "
 out="$(apply r1 '{"space":"acme","bead":"acme-1","kind":"update","base":"old","changes":{"title":"x"},"status":"conflict","reason":"r","at":"2026-10-23T10:01:00Z"}')"
 assert_eq "apply: an edit already reported back is left alone until it's dismissed" "$out" '{"results": []}'
+# the claude-artifacts db_list tool prints one {"id", "data", "version"} line per document: apply
+# takes that output saved as one file, so the session writes one file and not one per edit
+printf '%s\n%s\n' '{"id":"j1","data":{"space":"acme","bead":"acme-3","kind":"update","base":"x","changes":{"append_notes":"from jsonl"},"at":"2026-10-23T12:00:00Z"},"version":2,"updatedAt":"2026-10-23T12:00:00Z"}' \
+  '{"id":"j2","data":{"space":"acme","bead":"acme-3","kind":"update","base":"x","changes":{"title":"x"},"status":"refused","reason":"r"},"version":1}' > "$T/edits.jsonl"
+out="$("$RM" apply "$T/edits.jsonl")"
+assert_contains "apply FILE: db_list's lines, applied by their id" "$(printf '%s' "$out" | result j1)" "applied: "
+assert_eq "... written" "$(field acme acme-3 notes | tail -1)" "from jsonl"
+assert_eq "... one already reported back is left out" "$(printf '%s' "$out" | result j2)" "NONE"
+printf '[{"id":"j3","data":{"space":"acme","bead":"acme-3","kind":"update","base":"x","changes":{"append_notes":"from array"}},"version":1}, {"id":"j4","data":{"oops":1},"version":1}, 7]' > "$T/edits.json"
+out="$("$RM" apply "$T/edits.json")"
+assert_contains "apply FILE: a JSON list of documents too" "$(printf '%s' "$out" | result j3)" "applied: "
+assert_contains "... a document that isn't an edit is refused (it shows on the page)" "$(printf '%s' "$out" | result j4)" "refused: "
+assert_eq "... something that isn't a document is left out: nothing on the page to mark" "$(printf '%s' "$out" | python3 -c 'import json,sys; print(len(json.load(sys.stdin)["results"]))')" "2"
+printf '%s\n%s\n' '{"docs":[],"nextCursor":""}' '<untrusted-document-x>' > "$T/wrapped.jsonl"
+assert_eq "apply FILE: db_list's summary and a wrapper line are no edits" "$("$RM" apply "$T/wrapped.jsonl")" '{"results": []}'
+printf '' > "$T/empty.jsonl"
+assert_eq "apply FILE: an empty file is no edits" "$("$RM" apply "$T/empty.jsonl")" '{"results": []}'
 assert_eq "apply: no edits folder is no edits" "$(rm -rf "$E"; mkdir -p "$E"; "$RM" apply "$E")" '{"results": []}'
 
 out="$(CLAUDE_CONFIG_DIR="$T/nobody" "$RM" apply "$E" 2>&1)"; rc=$?

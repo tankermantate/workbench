@@ -1,4 +1,5 @@
 <title>Roadmap</title>
+<meta name="claude:search" content="A personal roadmap of open tasks, grouped by project in tabs and laid out in lanes: in progress, ready, waiting and later, by priority. Tapping a task opens a sheet to queue a new title, priority or note, or a new task, for the next sync. A kanban-like backlog view.">
 <meta name="claude:viewport-fit-sides" content="cover">
 <link rel="preconnect" href="https://fonts.googleapis.com">
 <link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=IBM+Plex+Mono:wght@400;500&family=IBM+Plex+Sans:wght@400;500;600&family=Space+Grotesk:wght@500;600&display=swap">
@@ -325,12 +326,28 @@ textarea { min-height: 70px; resize: vertical; }
     const user = await claude.use("user");
     if (user) { const ok = await user.can("data.write"); if (ok === false) state.canWrite = false; }
     const timer = setTimeout(() => { if (!state.loaded) $("meta").textContent = "Can't reach the roadmap's data yet. Check your connection."; }, 10000);
-    db.collection("spaces").onSnapshot((snap) => {
-      state.spaces = snap.docs.filter((d) => d.exists).map((d) => ({ id: d.id, d: d.data() }))
-        .sort((a, b) => String(a.d.space || a.id).localeCompare(String(b.d.space || b.id)));
-      if (!snap.metadata.fromCache) { state.loaded = true; clearTimeout(timer); }
-      render();
-    }, (err) => { clearTimeout(timer); $("meta").textContent = "The roadmap's data isn't available in this view (" + err.code + ")."; });
+    const bySpace = (a, b) => String(a.d.space || a.id).localeCompare(String(b.d.space || b.id));
+    // A sync publishes each space as a file beside the page (data/index.json lists them), so no
+    // space's document has to pass through the model. A page synced before that reads the old
+    // spaces collection until its first file sync.
+    let index = null;
+    try { const r = await fetch("data/index.json", { cache: "no-store" }); if (r.ok) index = await r.json(); } catch (e) {}
+    if (index && Array.isArray(index.spaces)) {
+      const got = await Promise.all(index.spaces.map(async (id) => {
+        try {
+          const r = await fetch((index.files && index.files[id]) || ("data/spaces/" + encodeURIComponent(id) + ".json"), { cache: "no-store" });
+          return r.ok ? { id, d: await r.json() } : null;
+        } catch (e) { return null; }
+      }));
+      state.spaces = got.filter((s) => s && s.d && typeof s.d === "object").sort(bySpace);
+      state.loaded = true; clearTimeout(timer); render();
+    } else {
+      db.collection("spaces").onSnapshot((snap) => {
+        state.spaces = snap.docs.filter((d) => d.exists).map((d) => ({ id: d.id, d: d.data() })).sort(bySpace);
+        if (!snap.metadata.fromCache) { state.loaded = true; clearTimeout(timer); }
+        render();
+      }, (err) => { clearTimeout(timer); $("meta").textContent = "The roadmap's data isn't available in this view (" + err.code + ")."; });
+    }
     db.collection("edits").onSnapshot((snap) => {
       state.edits = snap.docs.filter((d) => d.exists).map((d) => ({ id: d.id, d: d.data() }));
       render();

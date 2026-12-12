@@ -2,8 +2,9 @@
 """wb-roadmap — the roadmap page: your beads in a page in your own Claude account, synced on demand.
 
   wb-roadmap sync [SPACE]   start a Claude Code session that syncs the page (on SPACE's account)
-  wb-roadmap export DIR     write one document per space of this account to DIR/spaces/
-  wb-roadmap apply DIR      apply the page's edits saved in DIR/edits/ through bd; prints the results
+  wb-roadmap export DIR     write one file per space of this account to DIR/spaces/, and DIR/index.json
+  wb-roadmap apply SRC      apply the page's edits through bd; prints the results. SRC is a folder of
+                            DIR/edits/<id>.json, or one file of db_list's {"id","data","version"} lines
   wb-roadmap url [URL]      the page's link for this account (prints it, or remembers URL)
   wb-roadmap page           the page's source file, to publish
 
@@ -49,6 +50,8 @@ DESC_MAX = 1000
 DOC_MAX = 240 * 1024      # the page's store takes documents up to 256 KiB
 UPDATE_FIELDS = {"title", "priority", "append_notes"}
 CREATE_FIELDS = {"title", "description", "priority", "parent", "type"}
+SERVED_DIR = "data/spaces/"      # where the page fetches each space's file
+SERVED_INDEX = "data/index.json"
 URL_RE = re.compile(r"^https://claude\.ai/(code/)?artifact/[A-Za-z0-9-]+$")
 
 
@@ -139,7 +142,19 @@ def cmd_export(out_dir):
     for k, d in docs.items():
         with open(os.path.join(sdir, k + ".json"), "w", encoding="utf-8") as f:
             json.dump(d, f, indent=1, ensure_ascii=False)
-    print(json.dumps({"account": acct, "collection": "spaces",
+    # The page fetches these as files published beside it, so a sync publishes them from disk and
+    # never passes a space's document through the model (the database tools take only inline data).
+    # A skipped space stays in the index: it isn't republished, so its last file is still served.
+    ids = list(docs) + [x["doc_id"] for x in skipped]
+    index = {"synced_at": datetime.datetime.now(datetime.timezone.utc).strftime("%Y-%m-%dT%H:%M:%SZ"),
+             "spaces": ids, "files": {k: SERVED_DIR + k + ".json" for k in ids}}
+    ipath = os.path.join(out_dir, "index.json")
+    with open(ipath, "w", encoding="utf-8") as f:
+        json.dump(index, f, indent=1, ensure_ascii=False)
+    publish = [{"as": SERVED_DIR + k + ".json", "path": os.path.abspath(os.path.join(sdir, k + ".json"))}
+               for k in docs]
+    publish.append({"as": SERVED_INDEX, "path": os.path.abspath(ipath)})
+    print(json.dumps({"account": acct, "publish": publish,
                       "documents": [{"doc_id": k, "file": os.path.join(sdir, k + ".json")} for k in docs],
                       "skipped": skipped},
                      indent=1))
@@ -168,12 +183,7 @@ def record_applied(edit, acct, e, message):
 
 def read_edit(path):
     with open(path, encoding="utf-8") as f:
-        e = json.load(f)
-    if isinstance(e, dict) and isinstance(e.get("data"), dict) and "kind" not in e:
-        e = e["data"]   # saved with its version around it
-    if not isinstance(e, dict) or not isinstance(e.get("changes"), dict):
-        raise ValueError("not an edit")
-    return e
+        return _as_edit(json.load(f))
 
 
 def space_for(e, spaces, docs):
@@ -226,19 +236,59 @@ def apply_one(e, acct, spaces, docs, touched):
     return "applied", msg
 
 
-def cmd_apply(in_dir):
+def _as_edit(e):
+    if isinstance(e, dict) and isinstance(e.get("data"), dict) and "kind" not in e:
+        e = e["data"]   # saved with its version around it
+    if not isinstance(e, dict) or not isinstance(e.get("changes"), dict):
+        raise ValueError("not an edit")
+    return e
+
+
+def edits_from_file(path):
+    """Edits as the claude-artifacts db_list tool prints them, one {"id", "data", "version"} per
+    line, or a JSON list of those, saved as one file: the session writes one file, not one per edit."""
+    with open(path, encoding="utf-8") as f:
+        text = f.read()
+    try:
+        rows = json.loads(text) if text.lstrip().startswith("[") else None
+    except ValueError:
+        rows = None
+    if rows is None:
+        rows = []
+        for line in text.splitlines():
+            if line.strip():
+                try:
+                    rows.append(json.loads(line))
+                except ValueError:
+                    rows.append(None)
+    out = []
+    for r in rows if isinstance(rows, list) else [rows]:
+        # Not a document (db_list's summary line, a stray wrapper): nothing on the page to mark.
+        if not (isinstance(r, dict) and isinstance(r.get("id"), str) and r["id"]):
+            continue
+        try:
+            out.append((r["id"], _as_edit(r)))
+        except ValueError as err:
+            out.append((r["id"], err))
+    return out
+
+
+def cmd_apply(src):
     acct, spaces = persona_spaces()
     taken = set()
     docs = {doc_id(s["label"], taken): s for s in spaces}
-    edir = os.path.join(in_dir, "edits")
-    files = sorted(f for f in os.listdir(edir) if f.endswith(".json")) if os.path.isdir(edir) else []
     edits = []
-    for f in files:
-        try:
-            e = read_edit(os.path.join(edir, f))
-        except (OSError, ValueError) as err:
-            e = err
-        edits.append((f[:-5], e))
+    if os.path.isfile(src):
+        edits = edits_from_file(src)
+    else:   # a folder of <id>.json, as ArtifactData's list saves them with out_dir
+        edir = os.path.join(src, "edits")
+        files = sorted(f for f in os.listdir(edir) if f.endswith(".json")) if os.path.isdir(edir) else []
+        for f in files:
+            try:
+                e = read_edit(os.path.join(edir, f))
+            except (OSError, ValueError) as err:
+                e = err
+            edits.append((f[:-5], e))
     edits.sort(key=lambda x: (str(x[1].get("at") or "") if isinstance(x[1], dict) else "", x[0]))
     done, results, touched = applied_ids(), [], {}
     for eid, e in edits:

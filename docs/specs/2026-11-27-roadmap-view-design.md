@@ -22,15 +22,32 @@ on the web or the phone can reach a server on your Mac.
   Contributor access saw nothing under the rules below.
 - Size: the largest real space's open beads came to about 65 KB, so one document per space fits.
 
+## What changed (2026-12-12, wb-kvx.2.1)
+
+- Sessions don't all get `ArtifactData`. In the phone test (wb-kvx.27) and the session after it,
+  the database was reachable only through the claude-artifacts server's `db_list` / `db_write`,
+  which have no `out_dir` and no `file_path`: every byte written goes through the model. The
+  space documents came to about 112 KB over 7 spaces, so the old step 4 meant re-typing all of
+  it, and only one space was refreshed.
+- Both tool sets can publish an artifact's files from disk (the Artifact tool's `files` map,
+  claude-artifacts `publish_files`), and a page published from files can `fetch()` them by
+  relative path. So the spaces moved out of the database into files beside the page; only the
+  small `edits` queue stays in it. A publish tool may ask the session to read a file before
+  publishing it: that is reading, not re-typing, and the prompt doesn't tell it to skip it.
+- The prompt names both tool sets and says which it needs when the session has neither.
+
 ## Design
 
-**The page** (`lib/roadmap/roadmap.html`) has no data in its source. It reads two collections:
+**The page** (`lib/roadmap/roadmap.html`) has no data in its source. It reads the spaces from
+files published beside it, and the edits from its database:
 
-- `spaces/<space>`: one document per space, written only by a sync: `{space, plan, protection,
+- `data/index.json` lists the spaces (`{synced_at, spaces: [id], files: {id: path}}`) and
+  `data/spaces/<space>.json` is one per space, published only by a sync: `{space, plan, protection,
   synced_at, tasks: [{id, title, status, priority, type, labels, parent, updated_at, claimed,
   description, blocked_by, protected}]}`. Open beads only. `claimed` is a yes or no, never the
   claimant's name. A description is cut to 1,000 characters, and all of them are left out if a
-  space would pass 240 KiB. A space too big even then is refused.
+  space would pass 240 KiB. A space too big even then is refused. A page synced before the files
+  existed has no index, and reads the old `spaces` collection until its first file sync.
 - `edits/<id>`: what you change on the page, queued: `{space, bead, kind: update|create, base,
   changes, at}`. `base` is the bead's `updated_at` as the page saw it. An update can change the
   title or priority, or add a note; a create takes a title, description, priority and epic.
@@ -44,20 +61,24 @@ or write anything. Shared with someone as Viewer or Contributor, the page shows 
 
 **`bin/wb-roadmap`** (python, stdlib):
 
-- `export DIR`: one file per space of the session's account, in `DIR/spaces/`, and a list of them.
-  A space bd can't read is listed as skipped with why, and its old copy on the page stays. If no
-  space can be read, it refuses.
-- `apply DIR`: applies `DIR/edits/*.json` (as `ArtifactData list` saves them) oldest first, and
-  prints one result per edit: applied, conflict or refused.
+- `export DIR`: one file per space of the session's account, in `DIR/spaces/`, `DIR/index.json`,
+  and a `publish` list of `{as, path}` (served path, file on disk). A space bd can't read is
+  listed as skipped with why: it stays in the index but isn't published, so its last file on the
+  page stays served. If no space can be read, it refuses.
+- `apply SRC`: applies the edits oldest first, and prints one result per edit: applied, conflict
+  or refused. SRC is a folder of `edits/<id>.json` (as `ArtifactData list` saves them with
+  `out_dir`) or one file of `db_list`'s `{id, data, version}` lines (or a JSON list of them).
 - `url [URL]`: the page's link for this account, in `~/.config/workbench/roadmap.json`.
 - `page`: the page's source path.
 - `sync [SPACE]`: starts `claude` with `prompts/roadmap-sync.txt`, on SPACE's `claude_config`.
   The launcher's `✦ more…` has it as `Sync the roadmap page`.
 
-The session (the prompt): publish the page if there's none yet; list `edits` to a folder;
-`wb-roadmap apply`; delete applied edits, and mark the rest with `{status, reason}`; `wb-roadmap
-export`; `set` each space's document, pinned to the version it read, and delete documents for
-spaces the account no longer has.
+The session (the prompt): find which tool set it has (`ArtifactData` with the Artifact tool, or
+claude-artifacts' `db_*` with `publish_files`) and stop if neither; publish the page if there's
+none yet; list `edits` (to a folder, or to one file); `wb-roadmap apply`; delete applied edits,
+and mark the rest with `{status, reason}`, pinned to the versions it read; `wb-roadmap export`;
+republish the page with its `publish` files from disk (removing files of spaces the account no
+longer has), check the `db` capability survived, and delete any old `spaces` documents.
 
 ### The rules it keeps
 
