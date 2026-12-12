@@ -139,8 +139,16 @@ changes or isn't on a branch. `wb-update --version` prints the installed version
   that tells Claude how work is done there: commit when a bead closes, then fast-forward `main` on
   this Mac, or push and open a pull request once the repository has an `origin`. It asks for the
   name and, when your spaces use more than one, the Claude account; then Claude starts in the new
-  project to shape it into its first epic. `wb-new-space` runs the same questions from any shell
+  project to shape it into its first epic. *Something to ship* is a tool, then a private GitHub
+  repo for it (asked first). `wb-new-space` runs the same questions from any shell
   (`--json` to make one without asking). An existing folder is `wb-setup`'s job.
+- **`✦ publish to GitHub`** (on the work screen of a space with branches whose repository has no
+  `origin` yet) makes a private GitHub repository for it with `gh repo create --private --source .
+  --push`, under the space's `gh_account` when it sets one, after showing `owner/name` and asking.
+  From then on the space's CLAUDE.md process pushes each branch and opens a pull request instead
+  of merging on this Mac. It refuses, saying why, when the folder is on a task branch, has no
+  commits, sits inside another repository or gh isn't logged in. `wb-publish <folder>` does the
+  same from any shell (`--check` to see what it would make).
 - **A bead already claimed in a worktree:** the launcher offers to resume it there
   (`claude --continue`).
 - **Labels the work screen reads:** `wave:1` and `wave:2` put a bead under *this week* and *up

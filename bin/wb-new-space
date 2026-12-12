@@ -9,7 +9,7 @@
 
 An idea: a backlog, no branches, in an area (a glob space) when there is one. A tool: its own
 space with a branch per task, merged into main on this Mac (or by pull request once it has an
-origin). Spec: docs/specs/2026-11-21-new-space-design.md. Runs on python 3.9.
+origin). Something to ship (asked only): a tool, then wb-publish's private GitHub repo. Spec: docs/specs/2026-11-21-new-space-design.md. Runs on python 3.9.
 """
 import argparse
 import json
@@ -19,6 +19,20 @@ import sys
 sys.path.insert(0, os.path.join(os.path.dirname(os.path.realpath(__file__)), "..", "lib"))
 import wb_doctor  # noqa: E402
 import wb_newspace  # noqa: E402
+
+def _load_publish():
+    # bin/wb-publish has no .py suffix, so import it by path: its run() is the one confirm
+    import importlib.machinery
+    import importlib.util
+    path = os.path.join(os.path.dirname(os.path.realpath(__file__)), "wb-publish")
+    loader = importlib.machinery.SourceFileLoader("wb_publish_cli", path)
+    spec = importlib.util.spec_from_loader("wb_publish_cli", loader)
+    mod = importlib.util.module_from_spec(spec)
+    loader.exec_module(mod)
+    return mod
+
+
+wb_publish_cli = _load_publish()
 
 
 class Stopped(Exception):
@@ -32,7 +46,7 @@ def say(s=""):
 def line(prompt):
     sys.stderr.write(prompt)
     sys.stderr.flush()
-    got = sys.stdin.readline()
+    got = wb_publish_cli.readline()  # unbuffered: the publish step's confirm reads after it
     # EOF, or Esc: without a terminal library Esc arrives as a character, and means stop here too
     if not got or "\x1b" in got:
         raise Stopped()
@@ -74,8 +88,12 @@ def ask():
         say("workbench: spaces.toml doesn't read: %s" % err)
         return 1
     k = pick("What is it?", [("an idea or notes", "backlog only, no branches"),
-                             ("a tool for me", "a branch per task, merged into main on this Mac")], 1)
-    kind = wb_newspace.KINDS[k]
+                             ("a tool for me", "a branch per task, merged into main on this Mac"),
+                             ("something to ship", "a tool, plus a private GitHub repo and pull requests")], 1)
+    # something to ship is a tool, published once it's made: not a kind of its own, so the
+    # --json form (and wb-mcp's create_space) needn't know about it
+    ship = k == 2
+    kind = wb_newspace.KINDS[min(k, 1)]
     area = None
     if kind == "idea":
         found = wb_newspace.areas()
@@ -102,6 +120,8 @@ def ask():
         say("  in %s, %s" % (area["name"], "a branch per task" if area["worktrees"] else "backlog only"))
     elif kind == "tool":
         say("  its own space: git, a backlog, a branch per task, the process in CLAUDE.md")
+        if ship:
+            say("  then, once you say so, a private GitHub repo for it")
     else:
         say("  its own space: git and a backlog, no branches")
     if account:
@@ -121,6 +141,10 @@ def ask():
             say("  " + res["left"])
         return 1
     say("  ok   made %s" % wb_newspace.tilde(res["root"]))
+    if ship:
+        # a declined or failed publish leaves the space as a tool: publish later from its work screen
+        say()
+        wb_publish_cli.run(res["root"])
     print(res["root"])
     return 0
 

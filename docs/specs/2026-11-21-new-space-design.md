@@ -27,8 +27,8 @@ the steps live in code that never prompts.
 
 Non-goals:
 - Taking over an existing folder (stays `wb-setup`'s job; see "Existing folders").
-- Anything on GitHub. Publishing a space (a private repo, push, PRs) is its own bead,
-  wb-kvx.24.4, which adds "something to ship" to the question below once it works.
+- Anything on GitHub. Publishing a space (a private repo, push, PRs) was its own bead,
+  wb-kvx.24.4, which added "something to ship" to the question below: see "Publishing a space".
 - The Desktop chat tool (wb-kvx.24.2, since built: wb-mcp's `create_space`, in
   `2026-11-17-plan-in-claude-design.md`) and carrying ideas between Code and a chat (wb-kvx.24.3).
 
@@ -88,10 +88,13 @@ command it runs (the row's key, which the launcher acts on, still names it: `new
    What is it? ›
      an idea or notes     backlog only, no branches
      a tool for me        a branch per task, merged into main on this Mac      (default)
+     something to ship    a tool, plus a private GitHub repo and pull requests
    ```
 
-   "Something to ship" (a private GitHub repo and pull requests) joins this list when
-   wb-kvx.24.4 lands; until then it isn't shown, so nothing offered is half-built.
+   Something to ship is a tool, made as one, then published (below), asked separately since it
+   makes something off this Mac. It is not a `--kind`: a declined or failed publish leaves a
+   plain tool, publishable later from its work screen, and `--json` callers (wb-mcp's
+   `create_space`) are unchanged.
 
 2. **Where** (an idea or notes only). An idea goes in an *area*: a glob space whose glob is a
    plain `<folder>/*` and whose `beads` isn't `false`, read from `wb-spaces`, never named in code.
@@ -221,6 +224,32 @@ And for sizing: one setup for every project (a GitHub repo always, or never) was
 2026-11-21. Not every project is an app or gets published, and the owner wants to decide on GitHub
 when it's worth it. Publishing moved to wb-kvx.24.4, one code path used both at creation and
 later, from the space's work screen.
+
+## Publishing a space (wb-kvx.24.4)
+
+`bin/wb-publish <folder>` with `lib/wb_publish.py` (3.9-safe; `wb-new-space` uses the same confirm).
+One step: `gh repo create <owner>/<name> --private --source <folder> --remote origin --push`. The
+CLAUDE.md process above already branches on `origin`, and `end-session` (`origin/<base>` once
+there's a remote) and `wb-tidy` (both refs, then squash-merged pull requests) follow it, so nothing
+else changes. Checked 2026-12-12 against gh 2.96.
+
+- **Where it's offered.** The work screen's `✦ publish to GitHub` row, for a `worktrees = true`
+  space whose root is its repository's top folder, with a commit and no `origin`. The check is
+  local git only (it runs on every ctrl-r). A space without branches isn't offered it: its
+  sessions have no push-and-PR step, so the remote would go stale. `wb-publish` itself works on
+  any space.
+- **Asked first,** Enter meaning no, after showing `owner/name`, the folder, the branch pushed and
+  whether the CLAUDE.md will switch to pull requests.
+- **Whose account.** The space's `gh_account` when it sets one (run with that account's token, so
+  the repo is where `wb-ship` will push), else gh's active account. The name is the space's,
+  with anything GitHub won't take as `-`.
+- **Refuses** (fail closed, saying how to go on): not a space, not git, a folder inside another
+  repository (publish that one by hand), already has an `origin`, no commits, the folder not on
+  `main`/`master` (GitHub's default branch is whatever goes up first), gh logged out or without
+  the `gh_account`'s login, the name already taken on GitHub. When gh made the repo but the push
+  failed, it says the `git push` that finishes; it never deletes anything off the Mac.
+- Not done: no CI workflow, auto-merge or branch rules are set up on the new repository, and a
+  chat can't publish (`create_space` has no ship option).
 
 ## Testing
 

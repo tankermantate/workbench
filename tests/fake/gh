@@ -13,6 +13,9 @@
 #   pr view        prints $FAKE_GH_VIEW (default: an empty body, no comments); asked for
 #                  headRefOid, the first line of $FAKE_GH_HEAD_FILE (dropped once read unless it's
 #                  the last; "fail" exits 1) as GitHub's head, else the cwd's HEAD
+#   repo create   OWNER/NAME --private --source DIR --remote R --push: exits $FAKE_GH_REPO_CREATE_RC
+#                  (saying $FAKE_GH_REPO_CREATE_ERR); else makes a bare repo in $FAKE_GH_REMOTES,
+#                  adds it to DIR as R and pushes HEAD, as the real one does
 #   pr comment, pr edit   append "== <subcommand>" and the --body-file's text to $FAKE_GH_BODIES
 if [ -n "${FAKE_GH_LOG:-}" ]; then
   echo "$*" >> "$FAKE_GH_LOG"
@@ -61,6 +64,18 @@ case "${1:-} ${2:-}" in
       fi
       shift
     done ;;
+  "repo create")
+    rc=${FAKE_GH_REPO_CREATE_RC:-0}
+    if [ "$rc" != 0 ]; then echo "${FAKE_GH_REPO_CREATE_ERR:-GraphQL: something broke}" >&2; exit "$rc"; fi
+    name=$3 src=. remote=origin; shift 3
+    while [ $# -gt 0 ]; do
+      case $1 in --source) src=$2; shift ;; --remote) remote=$2; shift ;; esac
+      shift
+    done
+    bare="${FAKE_GH_REMOTES:?}/$(echo "$name" | tr / _).git"
+    git init -q --bare "$bare" && git -C "$src" remote add "$remote" "$bare" \
+      && git -C "$src" push -q -u "$remote" HEAD 2>/dev/null || exit 1
+    echo "https://github.com/$name" ;;
   "repo view")
     repo=${FAKE_GH_REPO:-}
     [ -n "$repo" ] || repo='{"viewerDefaultMergeMethod":"SQUASH","mergeCommitAllowed":true,"squashMergeAllowed":true,"rebaseMergeAllowed":true}'

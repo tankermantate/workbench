@@ -58,6 +58,7 @@ DAYS = {"Mon": "Monday", "Tue": "Tuesday", "Wed": "Wednesday", "Thu": "Thursday"
         "Sat": "Saturday", "Sun": "Sunday"}
 sys.path.insert(0, os.path.join(os.path.dirname(ME), "..", "lib"))
 import wb_search  # noqa: E402  (lives in lib/, found through ME)
+import wb_publish  # noqa: E402
 FIELDS = ("label", "group", "root", "beads", "worktrees", "session_cmd",
           "space_key", "claude_config", "protocol", "safe")
 MESSAGES = {  # wb-backlog list exit code -> screen 2 message
@@ -384,6 +385,9 @@ def render_work(tmp, index, query=""):
     # After the read: a first plan is offered only where grooming could run, a store that reads
     # (most if-present spaces have none).
     work["rituals"] = ritual_rows(s["label"], s["beads"] != "false" and work["msg"] is None)
+    # Publishing is for a space with branches: its CLAUDE.md process is what switches to pull
+    # requests. Local git only: this runs on every ctrl-r.
+    work["publish"] = s["worktrees"] == "1" and wb_publish.offerable(s["root"])
     path = os.path.join(tmp, f"work.{index}.json")
     with open(path + ".part", "w") as f:  # write-then-rename: a keystroke's filter-work may be reading it
         json.dump(work, f, ensure_ascii=False)
@@ -408,6 +412,8 @@ def filter_work(tmp, index, query):
 
 def print_rituals(work, query):
     if not query.strip():  # a search is for beads; these rows are not
+        if work.get("publish"):
+            print("publish\t-\t-\t\t✦ publish to GitHub: a private repo, pull requests from then on")
         for r in work.get("rituals", []):
             print(r)
 

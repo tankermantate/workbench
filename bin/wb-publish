@@ -1,0 +1,89 @@
+#!/usr/bin/env python3
+"""wb-publish — publish a space to GitHub: a private repository, its main pushed, pull requests
+from then on (the space's work screen offers it as '✦ publish to GitHub').
+
+  wb-publish ROOT          says what it would make and asks first: it makes something off this Mac
+  wb-publish ROOT --check  says what it would make, or why it can't, and makes nothing
+  wb-publish ROOT --yes    makes it without asking
+
+Exit 0 when published (or, with --check, publishable), 1 when not. Runs on python 3.9.
+Spec: docs/specs/2026-11-21-new-space-design.md ("Publishing a space").
+"""
+import argparse
+import os
+import sys
+
+sys.path.insert(0, os.path.join(os.path.dirname(os.path.realpath(__file__)), "..", "lib"))
+import wb_publish  # noqa: E402
+
+
+def say(s=""):
+    print(s, file=sys.stderr)
+
+
+def readline():
+    """One line from fd 0, a byte at a time: sys.stdin reads ahead, and what it took would be gone
+    for the launcher's own next read (its pause, then its screen)."""
+    got = b""
+    while not got.endswith(b"\n"):
+        c = os.read(0, 1)
+        if not c:
+            break
+        got += c
+    return got.decode("utf-8", "replace")
+
+
+def confirm(prompt):
+    """y / n, Enter meaning no: this makes something off the Mac. EOF or Esc is no."""
+    while True:
+        sys.stderr.write(prompt)
+        sys.stderr.flush()
+        got = readline()
+        if not got or "\x1b" in got:
+            return False
+        a = got.strip().lower()
+        if a in ("y", "yes"):
+            return True
+        if a in ("", "n", "no", "q"):
+            return False
+        say("  y or n, please")
+
+
+def run(root, yes=False, check_only=False):
+    """Shared with wb-new-space's 'something to ship'. Returns the exit code."""
+    res = wb_publish.check(root)
+    if not res["ok"]:
+        say("workbench: can't publish %s: %s" % (res["space"] or root, res["error"]))
+        return 1
+    say("Publish %s to GitHub:" % res["space"])
+    for line in wb_publish.describe(res):
+        say(line)
+    if check_only:
+        return 0
+    if not yes and not confirm("Make it? [y/N] "):
+        say("  nothing made; publish later from its work screen")
+        return 1
+    res = wb_publish.publish(root)
+    if not res["ok"]:
+        say("workbench: publishing %s failed: %s" % (res["space"], res["error"]))
+        return 1
+    say("  ok   %s is on GitHub: %s" % (res["space"], res["url"]))
+    return 0
+
+
+def main(argv):
+    p = argparse.ArgumentParser(prog="wb-publish")
+    p.add_argument("root")
+    p.add_argument("--yes", action="store_true")
+    p.add_argument("--check", action="store_true")
+    a = p.parse_args(argv[1:])
+    try:
+        return run(os.path.abspath(os.path.expanduser(a.root)), a.yes, a.check)
+    except KeyboardInterrupt:
+        say()
+        say("  stopped")
+        return 1
+
+
+if __name__ == "__main__":
+    sys.exit(main(sys.argv))

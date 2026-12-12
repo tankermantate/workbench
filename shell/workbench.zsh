@@ -463,7 +463,9 @@ _wb_main() {
       claimed) _wb_start_claimed $p[2] $p[3] && return 0 ;;
       review)  _wb_start_review $p[3]; return 0 ;;
       strategy) _wb_start_strategy && return 0 ;;
-    esac                          # sep/msg rows, a declined ◐, a failed strategy start: screen 2 again
+      # it asks first (it makes a repo off this Mac), then screen 2 again, without the row once done
+      publish) $WORKBENCH_HOME/bin/wb-publish $s[3]; _wb_tabs_pause || return 0 ;;
+    esac                          # sep/msg rows, a declined ◐, a failed strategy start, publish: screen 2 again
   done
 }
 
