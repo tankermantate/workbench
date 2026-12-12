@@ -32,6 +32,7 @@ import tempfile
 ME = os.path.realpath(__file__)
 sys.path.insert(0, os.path.join(os.path.dirname(ME), "..", "lib"))
 import wb_groom  # noqa: E402  (lives in lib/; realpath, since install.sh links bin/ elsewhere)
+import wb_session  # noqa: E402
 
 BD = os.environ.get("WB_BD", "bd")
 WB_SPACES = os.path.join(os.path.dirname(ME), "wb-spaces")
@@ -110,12 +111,22 @@ def persona():
     return acct
 
 
+def with_store(spaces):
+    """The spaces with a bead store, each with "store": the folder holding it. bd walks up, so a
+    space's root can be a subfolder of the repo whose top holds .beads; checking only the root
+    dropped such a space. bd then runs in that folder, so it reads the store found here."""
+    out = []
+    for s in spaces:
+        store = wb_session.store_root(s["root"]) if s["beads"] != "false" else None
+        if store:
+            out.append({**s, "store": store})
+    return out
+
+
 def persona_spaces():
     """(account, the spaces Desktop's persona may see). Raises Refused, failing closed."""
     acct = persona()
-    spaces = [s for s in all_spaces()
-              if s["beads"] != "false" and os.path.isdir(os.path.join(s["root"], ".beads"))
-              and config_account(s["claude_config"]) == acct]
+    spaces = [s for s in with_store(all_spaces()) if config_account(s["claude_config"]) == acct]
     if not spaces:
         raise Refused("No workbench space belongs to the account Claude Desktop is signed in as. A space "
                       "belongs to the account its claude_config (in spaces.toml) is signed in to; "
@@ -162,7 +173,7 @@ def bead(space, id):
     """The bead ID from SPACE's own store. bd can resolve ids in other stores; an id that isn't
     exactly this store's bead is refused."""
     try:
-        return wb_groom.bd_show(space["root"], BD, id, TIMEOUT)
+        return wb_groom.bd_show(space["store"], BD, id, TIMEOUT)
     except wb_groom.BdReadError:
         raise Refused(f"{id} is not a bead in {space['label']}.")
 
@@ -334,7 +345,7 @@ def t_list_beads(args, acct, spaces):
         argv += ["--parent", bead(s, text_arg(args, "parent"))["id"]]
     if args.get("include_closed"):
         argv.append("--all")
-    data = wb_groom._json_list(bd(s["root"], *argv))
+    data = wb_groom._json_list(bd(s["store"], *argv))
     if data is None:
         raise Refused("bd list did not return a list of beads.")
     if not args.get("include_closed"):
@@ -365,7 +376,7 @@ def t_create_bead(args, acct, spaces):
         argv += ["-l", ",".join(labels)]
     if args.get("parent") is not None:
         argv += ["--parent", bead(s, text_arg(args, "parent"))["id"]]
-    out = bd(s["root"], *argv, "--json")
+    out = bd(s["store"], *argv, "--json")
     try:
         new = json.loads(out[out.index("{"):])
     except ValueError:
@@ -408,7 +419,7 @@ def t_update_bead(args, acct, spaces):
         argv += ["--parent", bead(s, text_arg(args, "parent"))["id"]]
     if not argv:
         raise Refused("Nothing to change: give at least one field.")
-    bd(s["root"], "update", b["id"], *argv)
+    bd(s["store"], "update", b["id"], *argv)
     return f"Updated {b['id']}."
 
 
@@ -416,7 +427,7 @@ def t_add_dependency(args, acct, spaces):
     s = space_arg(args, spaces)
     b = bead(s, text_arg(args, "id"))
     dep = bead(s, text_arg(args, "depends_on"))
-    bd(s["root"], "dep", "add", b["id"], dep["id"])
+    bd(s["store"], "dep", "add", b["id"], dep["id"])
     return f"{b['id']} now depends on {dep['id']}."
 
 
@@ -450,7 +461,7 @@ def lines_arg(args, key):
 def t_pick_up_idea(args, acct, spaces):
     s = space_arg(args, spaces)
     e = idea_epic(s, text_arg(args, "id"))
-    kids = wb_groom._json_list(bd(s["root"], "list", "--parent", e["id"], "--all", "-n", "0", "--json"))
+    kids = wb_groom._json_list(bd(s["store"], "list", "--parent", e["id"], "--all", "-n", "0", "--json"))
     if kids is None:
         raise Refused("bd list did not return a list of beads.")
     rows = []
@@ -489,7 +500,7 @@ def t_write_back_idea(args, acct, spaces):
         argv += ["--design", "\n".join(([old] if old else []) + [f"- {day}: {d}" for d in decisions])]
     if questions:
         argv += ["--append-notes", "\n".join(f"{day}: {q}" for q in questions)]
-    bd(s["root"], "update", e["id"], *argv)
+    bd(s["store"], "update", e["id"], *argv)
     done = [w for w, n in (("why", why is not None), (f"{len(decisions)} decision(s)", decisions),
                            (f"{len(questions)} open question(s)", questions)) if n]
     return f"Wrote {', '.join(done)} to epic {e['id']}; a Claude Code session on it picks them up."
