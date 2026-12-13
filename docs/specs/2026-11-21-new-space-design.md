@@ -241,8 +241,9 @@ else changes. Checked 2026-12-12 against gh 2.96.
 - **Asked first,** Enter meaning no, after showing `owner/name`, the folder, the branch pushed and
   whether the CLAUDE.md will switch to pull requests.
 - **Whose account.** The space's `gh_account` when it sets one (run with that account's token, so
-  the repo is where `wb-ship` will push), else gh's active account. The name is the space's,
-  with anything GitHub won't take as `-`.
+  the repo is where `wb-ship` will push), else gh's active github.com account (never another
+  host's, when gh is also logged in to an Enterprise one). The name is the space's, with anything
+  GitHub won't take as `-`.
 - **Refuses** (fail closed, saying how to go on): not a space, not git, a folder inside another
   repository (publish that one by hand), already has an `origin`, no commits, the folder not on
   `main`/`master` (GitHub's default branch is whatever goes up first), gh logged out or without

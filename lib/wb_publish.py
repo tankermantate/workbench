@@ -70,7 +70,9 @@ def _account(space):
             return "", env, "gh has no login for %s, the space's gh_account (gh auth login, then try again)" % want
         env["GH_TOKEN"] = tok
         return want, env, ""
-    rc, out, err = _run([GH, "auth", "status", "--active"])
+    # github.com only: logged in to an Enterprise host too, gh lists that host's account as well,
+    # and the first one found would be the wrong owner.
+    rc, out, err = _run([GH, "auth", "status", "--active", "--hostname", "github.com"])
     m = re.search(r"account (\S+) ", out + "\n" + err)
     if rc or not m:
         return "", env, "gh isn't logged in to GitHub (gh auth login, then try again)"
