@@ -24,6 +24,8 @@ reset_stores() {
   "description":"Why we want it.","design":"- 2026-10-01: CSV, not XML.","notes":"2026-10-02: who imports?"},
  {"id":"acme-4","title":"Done","status":"closed","priority":2,"issue_type":"task","labels":[],"parent":"acme-3",
   "close_reason":"shipped the CSV import"},
+ {"id":"acme-4.1","title":"A subtask","status":"closed","priority":2,"issue_type":"task","labels":[],"parent":"acme-4",
+  "close_reason":"mapped the columns"},
  {"id":"acme-6","title":"Closed epic","status":"closed","priority":2,"issue_type":"epic","labels":[]},
  {"id":"acme-5","title":"Shelved","status":"open","priority":3,"issue_type":"task","labels":["icebox"]}]
 EOF
@@ -159,6 +161,9 @@ assert_contains "pick_up_idea: its decisions" "$out" 'CSV, not XML.'
 assert_contains "pick_up_idea: its open questions and notes" "$out" 'who imports?'
 assert_contains "pick_up_idea: what Claude Code closed since, with the close reason" "$out" 'shipped the CSV import'
 assert_contains "pick_up_idea: its open children" "$out" '"acme-3.2"'
+assert_contains "pick_up_idea: subtasks too (epic, task, subtask), with their close reasons" "$out" 'mapped the columns'
+assert_contains "... each saying its parent" "$out" '"parent": "acme-4"'
+assert_not_contains "... and nothing outside the epic" "$out" '"acme-1"'
 assert_contains "pick_up_idea: how to write back" "$out" 'write_back_idea'
 assert_contains "pick_up_idea: a bead in the epic picks up its epic" "$(call pick_up_idea '{"space":"acme","id":"acme-3.2"}')" '"epic": "acme-3"'
 out="$(call pick_up_idea '{"space":"acme","id":"acme-1"}')"
@@ -167,7 +172,7 @@ assert_contains "... saying how to start one" "$out" "epic"
 assert_contains "pick_up_idea: an id from another store is refused" "$(call pick_up_idea '{"space":"acme","id":"oth-1"}')" "ERR"
 
 out="$(call write_back_idea '{"space":"acme","id":"acme-3.2","decisions":["Import nightly."],"open_questions":["Who owns the mapping?","And refunds?"]}')"
-assert_contains "write_back_idea: writes to the bead's epic" "$out" "acme-3"
+assert_contains "write_back_idea: writes to the bead's epic" "$out" "to epic acme-3;"
 assert_eq "... a decision is added, dated, keeping the ones Claude Code wrote" "$(field acme acme-3 design)" "- 2026-10-01: CSV, not XML.
 - 2026-10-23: Import nightly."
 assert_eq "... open questions appended, dated" "$(field acme acme-3 notes)" "2026-10-02: who imports?

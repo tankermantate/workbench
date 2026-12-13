@@ -1,0 +1,1 @@
+- Idea hand-off: a Claude chat's `pick_up_idea` now lists an epic's subtasks too (epic → task → subtask), with their close reasons, and Claude Code is told to rewrite an epic's design through a quoted heredoc (`--design-file -`), so quotes, backticks and `$` in earlier decisions survive.
