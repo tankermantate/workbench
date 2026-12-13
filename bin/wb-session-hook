@@ -59,11 +59,15 @@ def idea_epic(root, bead):
 
 def write_back(eid):
     """How Claude writes the idea back to its epic, where a Claude chat (wb-mcp's pick_up_idea)
-    picks it up. --design replaces the field: hence the whole text, never a fragment."""
+    picks it up. The design goes in whole, since bd replaces the field, and through a quoted heredoc:
+    as a --design argument, quotes, backticks or $ in what earlier sessions wrote would break or
+    lose it. Read just before writing, so a chat's write-back in the meantime is kept."""
     return (f"Write back to epic {eid} what this work changed about the idea, so a Claude chat can "
-            f"pick it up: a decision with `bd update {eid} --design \"<the whole design, updated>\"` "
-            f"(it replaces the field: read it with `bd show {eid}` and keep what is there), an open "
-            f"question with `bd update {eid} --append-notes \"{today()}: <the question>\"`. "
+            f"pick it up: a decision by rewriting the whole design, read with `bd show {eid}` just "
+            f"before and kept, with `bd update {eid} --design-file - <<'DESIGN'`, then the design, "
+            f"then a line `DESIGN` (it replaces the field; the quoted heredoc keeps quotes, backticks "
+            f"and $ as written); an open question with "
+            f"`bd update {eid} --append-notes \"{today()}: <the question>\"`. "
             f"Nothing changed, nothing to write.")
 
 

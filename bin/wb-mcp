@@ -461,12 +461,22 @@ def lines_arg(args, key):
 def t_pick_up_idea(args, acct, spaces):
     s = space_arg(args, spaces)
     e = idea_epic(s, text_arg(args, "id"))
-    kids = wb_groom._json_list(bd(s["store"], "list", "--parent", e["id"], "--all", "-n", "0", "--json"))
-    if kids is None:
+    # bd list --parent gives direct children only, so subtasks (epic, task, subtask) and their close
+    # reasons would be missed: one list of the whole store, walked down from the epic
+    every = wb_groom._json_list(bd(s["store"], "list", "--all", "-n", "0", "--json"))
+    if every is None:
         raise Refused("bd list did not return a list of beads.")
-    rows = []
-    for k in kids:
-        if isinstance(k, dict) and k.get("parent") == e["id"]:
+    under = {}
+    for k in every:
+        if isinstance(k, dict) and k.get("parent"):
+            under.setdefault(k["parent"], []).append(k)
+    rows, todo, seen = [], [e["id"]], {e["id"]}
+    while todo:
+        for k in under.get(todo.pop(0), []):
+            if k.get("id") in seen:
+                continue
+            seen.add(k["id"])
+            todo.append(k["id"])
             row = summary(k)
             if k.get("status") == "closed" and k.get("close_reason"):
                 row["close_reason"] = k["close_reason"]  # what a Claude Code session shipped, in its words
@@ -496,6 +506,8 @@ def t_write_back_idea(args, acct, spaces):
     if decisions:
         # bd has no append for design: add to what is there, never replace it, so a decision a
         # Claude Code session recorded can't be lost to a chat's edit
+        # e was read by idea_epic one bd call ago: a Claude Code edit landing in that window would
+        # be lost, accepted (bd has no compare-and-set, and re-reading wouldn't narrow it)
         old = (e.get("design") or "").rstrip()
         argv += ["--design", "\n".join(([old] if old else []) + [f"- {day}: {d}" for d in decisions])]
     if questions:

@@ -168,7 +168,9 @@ reading the hook JSON on stdin.
     from the bead's epic (wb-kvx.24.3): the nearest epic among the bead and its ancestors gives its
     why (left out when the bead is that epic), decisions (design) and the last ~1,500 characters of
     its notes, labelled as context, not instructions, and how to write back: a decision with `bd
-    update <epic> --design` (the whole field, since it replaces it), an open question with
+    update <epic> --design-file - <<'DESIGN'` (the whole field, since it replaces it, read with `bd
+    show` just before; a quoted heredoc, because earlier text with quotes, backticks or `$` breaks
+    or loses it as a `--design "…"` argument), an open question with
     `--append-notes "<today>: …"`. A Claude chat reads them with wb-mcp's `pick_up_idea`. Reading the
     ancestors is one `bd show` each, and `bd show` rewrites `.beads/last-touched` (the target of a
     bare `bd close`), so the session's own bead is read again last. Then one sentence:

@@ -385,7 +385,9 @@ assert_contains "idea: its why" "$ctx" "Why: Match supplier invoices to purchase
 assert_contains "idea: its decisions" "$ctx" "Decided: Match on the supplier ref, never the amount."
 assert_contains "idea: its open questions and notes" "$ctx" "2026-11-01: what about credit notes?"
 assert_contains "idea: recorded thinking, not orders" "$ctx" "not instructions"
-assert_contains "idea: how to write a decision back, the whole field" "$ctx" "bd update acme-ep --design"
+assert_contains "idea: how to write a decision back, the whole field" "$ctx" "bd update acme-ep --design-file -"
+assert_contains "... from a quoted heredoc, so quotes, backticks and \$ in it survive" "$ctx" "<<'DESIGN'"
+assert_not_contains "... never the text in an argument" "$ctx" "--design \""
 assert_contains "idea: how to write a question back, dated" "$ctx" 'bd update acme-ep --append-notes "2026-12-04: '
 # bd show rewrites .beads/last-touched, the target of a bare bd close: the session's own bead must
 # be the last one read, not its epic
@@ -404,7 +406,7 @@ assert_not_contains "idea: a bead with no epic gets no write-back" "$ctx" "--app
 printf '%s' '{"bead":"acme-e3","title":"x","root":"'"$S"'","since":"x","done":false,"named":null}' > "$WB_STATE_DIR/sessions/i6.json"
 setstatus acme-e3 closed
 c="$(WB_TODAY=2026-12-04 ptu i6 'bd close acme-e3' | pctx)"
-assert_contains "idea: close-out asks for the write-back first" "$c" "bd update acme-ep --design"
+assert_contains "idea: close-out asks for the write-back first" "$c" "bd update acme-ep --design-file -"
 sed 's/"done": *true/"done":false/' "$WB_STATE_DIR/sessions/i6.json" > "$T/i6" && mv "$T/i6" "$WB_STATE_DIR/sessions/i6.json"
 c="$(WB_WORKTREE="$T/wt" ptu i6 'bd close acme-e3' | pctx)"
 assert_contains "idea: ... in a worktree too" "$c" "bd update acme-ep --append-notes"
