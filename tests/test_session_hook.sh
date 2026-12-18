@@ -52,12 +52,21 @@ assert_eq "parse: bd text inside a description" "$(parse 'bd create --descriptio
 assert_eq "parse: bd text in an echo" "$(parse 'echo "bd update acme-x1y --claim"')" "[]"
 assert_eq "parse: junk quoting" "$(parse 'bd close "unterminated')" "[]"
 # a space's own close command (close_cmd) closes its first argument (wb-rvq)
-parsec() { python3 -c 'import sys; sys.path.insert(0, sys.argv[1]); import wb_session; print(wb_session.parse(sys.argv[2], {"finish"}))' "$REPO/lib" "$1"; }
+# parsec COMMAND [TEMPLATE]: parse with the space's close command (default scripts/finish {id} --pr {pr})
+FINISH='scripts/finish {id} --pr {pr}'  # in a variable: a } inside ${2:-…} would end it
+parsec() { python3 -c 'import sys, shlex; sys.path.insert(0, sys.argv[1]); import wb_session; print(wb_session.parse(sys.argv[2], [shlex.split(sys.argv[3])]))' "$REPO/lib" "$1" "${2:-$FINISH}"; }
 assert_eq "parse: a close command" "$(parsec 'scripts/finish acme-x1y --pr 7 --reason "x" --apply')" "[('close', ['acme-x1y'])]"
 assert_eq "parse: a close command after cd, by path" "$(parsec 'cd /r && ./scripts/finish acme-x1y --pr 7')" "[('close', ['acme-x1y'])]"
 assert_eq "parse: a close command's name in an echo" "$(parsec 'echo scripts/finish acme-x1y')" "[]"
 assert_eq "parse: a close command with no id" "$(parsec 'scripts/finish --help')" "[]"
 assert_eq "parse: no close commands, not a close" "$(parse 'scripts/finish acme-x1y')" "[]"
+# the id is taken where the template has {id}, the words before it matched (wb-rvq review)
+assert_eq "parse: an interpreter template" "$(parsec 'python3 scripts/finish.py acme-x1y --pr 7' 'python3 scripts/finish.py {id} --pr {pr}')" "[('close', ['acme-x1y'])]"
+assert_eq "parse: an interpreter template, another script" "$(parsec 'python3 scripts/other.py acme-x1y' 'python3 scripts/finish.py {id} --pr {pr}')" "[]"
+assert_eq "parse: flags before the id" "$(parsec 'scripts/finish --pr 7 acme-x1y --apply' 'scripts/finish --pr {pr} {id} --apply')" "[('close', ['acme-x1y'])]"
+assert_eq "parse: the id after a flag" "$(parsec './scripts/finish --bead acme-x1y' 'scripts/finish --bead {id}')" "[('close', ['acme-x1y'])]"
+assert_eq "parse: a different flag where the template has one" "$(parsec 'scripts/finish --help acme-x1y' 'scripts/finish --bead {id}')" "[]"
+assert_eq "parse: too short for the template" "$(parsec 'scripts/finish --bead' 'scripts/finish --bead {id}')" "[]"
 
 # --- background: which Bash calls run in the background (pre-tool-use)
 inv() { WORKBENCH_CONFIG="$T/cfg/spaces.toml" python3 -c 'import sys; sys.path.insert(0, sys.argv[1]); import wb_session as w; print(w.invokes(sys.argv[2], w.background_names()))' "$REPO/lib" "$1"; }

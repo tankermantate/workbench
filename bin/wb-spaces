@@ -12,7 +12,7 @@
   wb-spaces --areas        JSON list of the glob spaces + new space can put a project in: a plain
                            <folder>/* glob, a backlog (beads not false) and an existing folder.
                            Each: name, parent, worktrees (bool), beads, claude_config ('' = unset)
-  wb-spaces --close-cmds   JSON {label: close_cmd} for the spaces that set one: the command a session
+  wb-spaces --close-cmds   JSON {root: close_cmd} for the spaces that set one (by root: labels can repeat): the command a session
                            runs to close a bead once its pull request merges ({id}, {pr} filled in
                            by wb-ship), in place of bd close
   wb-spaces --colors       JSON {label: color} for the spaces that set one (status lines, tab titles);
@@ -214,7 +214,7 @@ def main(argv):
         print(json.dumps(areas(cfg)))
         return 0
     if argv[1:] == ["--close-cmds"]:
-        print(json.dumps({r["label"]: r["close_cmd"] for r in rows if r["close_cmd"]}))
+        print(json.dumps({r["root"]: r["close_cmd"] for r in rows if r["close_cmd"]}))
         return 0
     if argv[1:] == ["--colors"]:
         print(json.dumps({r["label"]: r["color"] for r in rows if r["color"]}))

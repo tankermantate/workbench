@@ -30,7 +30,7 @@ def rows():
 
 
 def close_cmds():
-    """{label: close_cmd} for the spaces that set one (wb-spaces --close-cmds); {} when it can't say."""
+    """{root: close_cmd} for the spaces that set one (wb-spaces --close-cmds); {} when it can't say."""
     try:
         out = subprocess.run([WB_SPACES, "--close-cmds"], capture_output=True, text=True, timeout=3)
         d = json.loads(out.stdout) if not out.returncode else {}

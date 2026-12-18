@@ -329,7 +329,8 @@ def post_tool_use(h):
     b = ws.load(sid)
     # a space's own close command (close_cmd) runs bd close inside its script, out of sight: a
     # line naming the session's bead is checked for one too. Only then, since it asks wb-spaces
-    closers = ws.close_programs() if b and not b.get("done") and isinstance(cmd, str) and b.get("bead", "\0") in cmd else ()
+    closers = (ws.close_templates(b.get("root")) if b and not b.get("done") and isinstance(cmd, str)
+               and b.get("bead", "\0") in cmd else ())
     found = ws.parse(cmd, closers)
     if not found:
         return

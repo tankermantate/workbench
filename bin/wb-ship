@@ -111,7 +111,7 @@ def space_for(top, main):
     r = (keyed or found)[0]
     unset = lambda i: None if len(r) <= i or r[i] == "-" else r[i]  # noqa: E731
     return {"key": r[6], "label": r[0], "root": r[2], "claude_config": unset(7), "gh": unset(10),
-            "before_end": unset(12), "close_cmd": wb_space.close_cmds().get(r[0])}
+            "before_end": unset(12), "close_cmd": wb_space.close_cmds().get(r[2])}
 
 
 def reviewer_env(space):
