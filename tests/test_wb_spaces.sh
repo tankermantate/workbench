@@ -164,7 +164,12 @@ cc_bad() {  # cc_bad NAME TOML-VALUE MESSAGE
   assert_contains "close_cmd $1: says why" "$out" "$3"
 }
 cc_bad "without {id}" '"scripts/finish --apply"' "close_cmd must name the bead as {id}"
+cc_bad "with {id} inside a word" '"scripts/finish --bead={id}"' "close_cmd must have {id} as a word of its own"
 cc_bad "on two lines" '"scripts/finish {id}\nrm x"' "close_cmd must be one line without tabs"
+printf '[[space]]\nname = "A"\nroot = "%s"\nclose_cmd = "x {id}"\n[[space]]\nname = "B"\nroot = "%s"\n' "$T/acme" "$T/acme" > "$T/ccdup.toml"
+out="$(WORKBENCH_CONFIG="$T/ccdup.toml" "$WS" 2>&1)"; rc=$?
+assert_eq "close_cmd: two spaces on one root that differ in it are invalid" "$rc" "4"
+assert_contains "close_cmd: two spaces on one root: says why" "$out" "share a root but not a close_cmd"
 cc_bad "as a list" '["scripts/finish", "{id}"]' "close_cmd must be one line without tabs"
 je_bad() {  # je_bad NAME TOML-VALUE MESSAGE
   printf '[[space]]\nname = "A"\nroot = "%s"\njudge_env = %s\n' "$T/acme" "$2" > "$T/jebad.toml"

@@ -66,6 +66,7 @@ assert_eq "parse: an interpreter template, another script" "$(parsec 'python3 sc
 assert_eq "parse: flags before the id" "$(parsec 'scripts/finish --pr 7 acme-x1y --apply' 'scripts/finish --pr {pr} {id} --apply')" "[('close', ['acme-x1y'])]"
 assert_eq "parse: the id after a flag" "$(parsec './scripts/finish --bead acme-x1y' 'scripts/finish --bead {id}')" "[('close', ['acme-x1y'])]"
 assert_eq "parse: a different flag where the template has one" "$(parsec 'scripts/finish --help acme-x1y' 'scripts/finish --bead {id}')" "[]"
+assert_eq "parse: a bd template is left to the bd parsing, every id kept" "$(parsec 'bd close acme-q9z acme-x1y' 'bd close {id}')" "[('close', ['acme-q9z', 'acme-x1y'])]"
 assert_eq "parse: too short for the template" "$(parsec 'scripts/finish --bead' 'scripts/finish --bead {id}')" "[]"
 
 # --- background: which Bash calls run in the background (pre-tool-use)

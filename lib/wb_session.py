@@ -384,7 +384,8 @@ def close_templates(root):
                 words = shlex.split(c)
             except ValueError:
                 return []
-            return [words] if "{id}" in words and words[0] != "{id}" else []
+            # a bd template is plain bd parsing's, which keeps every id
+            return [words] if "{id}" in words and words[0] != "{id}" and os.path.basename(words[0]) != "bd" else []
     return []
 
 
@@ -412,7 +413,9 @@ def parse(cmd, closers=()):
     for seg in _segments(cmd or ""):
         while seg and re.fullmatch(r"\w+=.*", seg[0]):  # FOO=1 bd …
             seg = seg[1:]
-        bead = next((i for i in (_closes(seg, t) for t in closers) if i), None)
+        # a bd line is the bd parsing's below, which keeps every id
+        bead = None if not seg or os.path.basename(seg[0]) == "bd" else next(
+            (i for i in (_closes(seg, t) for t in closers) if i), None)
         if bead:
             found.append(("close", [bead]))
             continue
