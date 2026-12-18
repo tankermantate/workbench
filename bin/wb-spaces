@@ -24,6 +24,7 @@ import glob
 import json
 import os
 import re
+import shlex
 import sys
 
 if sys.version_info < (3, 11):
@@ -70,6 +71,13 @@ def close_cmd(name, v):
         raise ValueError(f"space '{name}': close_cmd must be one line without tabs")
     if v and "{id}" not in v:
         raise ValueError(f"space '{name}': close_cmd must name the bead as {{id}}, like 'scripts/close {{id}} --pr {{pr}}'")
+    try:
+        words = shlex.split(v)
+    except ValueError:
+        words = []
+    if v and "{id}" not in words:
+        # the session hook finds the bead by the word where the template has {id}
+        raise ValueError(f"space '{name}': close_cmd must have {{id}} as a word of its own, like 'scripts/close {{id}}'")
     return v
 
 
@@ -198,6 +206,10 @@ def main(argv):
         dup = next((k for k in keys if keys.count(k) > 1), None)
         if dup:
             raise ValueError(f"space key '{dup}' is used by more than one worktree space")
+        by_root = {}
+        for r in rows:  # --close-cmds is keyed by root, so one root has one close_cmd
+            if by_root.setdefault(r["root"], r["close_cmd"]) != r["close_cmd"]:
+                raise ValueError(f"spaces on {r['root']} share a root but not a close_cmd; give them the same one")
     except (tomllib.TOMLDecodeError, ValueError, TypeError, AttributeError) as e:
         print(f"workbench: invalid config {path}: {e}", file=sys.stderr)
         return 4
