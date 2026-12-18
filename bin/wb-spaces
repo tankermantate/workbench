@@ -12,6 +12,9 @@
   wb-spaces --areas        JSON list of the glob spaces + new space can put a project in: a plain
                            <folder>/* glob, a backlog (beads not false) and an existing folder.
                            Each: name, parent, worktrees (bool), beads, claude_config ('' = unset)
+  wb-spaces --close-cmds   JSON {label: close_cmd} for the spaces that set one: the command a session
+                           runs to close a bead once its pull request merges ({id}, {pr} filled in
+                           by wb-ship), in place of bd close
   wb-spaces --colors       JSON {label: color} for the spaces that set one (status lines, tab titles);
                            a glob space's folder_colors overrides its color folder by folder
 
@@ -59,6 +62,15 @@ def judge_env(name, v):
         if "\n" in val or "\0" in val:
             raise ValueError(f"space '{name}': judge_env.{k} must be one line")
     return dict(v)
+
+
+def close_cmd(name, v):
+    """A space's close_cmd, checked: one line naming the bead as {id}."""
+    if not isinstance(v, str) or "\n" in v or "\t" in v or "\0" in v:
+        raise ValueError(f"space '{name}': close_cmd must be one line without tabs")
+    if v and "{id}" not in v:
+        raise ValueError(f"space '{name}': close_cmd must name the bead as {{id}}, like 'scripts/close {{id}} --pr {{pr}}'")
+    return v
 
 
 def color(name, v, key="color"):
@@ -123,6 +135,7 @@ def spaces(cfg):
             **hooks,
             "judge_env": judge_env(name, s.get("judge_env", {})),
             "color": color(name, s["color"]) if "color" in s else "",
+            "close_cmd": close_cmd(name, s.get("close_cmd", "")),
         }
         # checked before the glob runs, so a bad table fails even when it lists no folders
         per_folder = folder_colors(name, s) if "folder_colors" in s else {}
@@ -199,6 +212,9 @@ def main(argv):
         return 0
     if argv[1:] == ["--areas"]:
         print(json.dumps(areas(cfg)))
+        return 0
+    if argv[1:] == ["--close-cmds"]:
+        print(json.dumps({r["label"]: r["close_cmd"] for r in rows if r["close_cmd"]}))
         return 0
     if argv[1:] == ["--colors"]:
         print(json.dumps({r["label"]: r["color"] for r in rows if r["color"]}))

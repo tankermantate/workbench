@@ -324,11 +324,15 @@ def post_tool_use(h):
     resp = h.get("tool_response") if isinstance(h.get("tool_response"), dict) else {}
     if h.get("tool_name") != "Bash" or resp.get("is_error") or resp.get("interrupted"):
         return
-    found = ws.parse((h.get("tool_input") or {}).get("command", ""))
-    if not found:
-        return
+    cmd = (h.get("tool_input") or {}).get("command", "")
     sid = h.get("session_id")
     b = ws.load(sid)
+    # a space's own close command (close_cmd) runs bd close inside its script, out of sight: a
+    # line naming the session's bead is checked for one too. Only then, since it asks wb-spaces
+    closers = ws.close_programs() if b and not b.get("done") and isinstance(cmd, str) and b.get("bead", "\0") in cmd else ()
+    found = ws.parse(cmd, closers)
+    if not found:
+        return
     root = (b or {}).get("root") or os.environ.get("WB_SPACE_ROOT", "")
     if not root:
         return

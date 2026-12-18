@@ -51,6 +51,13 @@ assert_eq "parse: update without a claim" "$(parse 'bd update acme-x1y --notes x
 assert_eq "parse: bd text inside a description" "$(parse 'bd create --description "then bd close acme-x1y; bd update acme-x1y --claim"')" "[]"
 assert_eq "parse: bd text in an echo" "$(parse 'echo "bd update acme-x1y --claim"')" "[]"
 assert_eq "parse: junk quoting" "$(parse 'bd close "unterminated')" "[]"
+# a space's own close command (close_cmd) closes its first argument (wb-rvq)
+parsec() { python3 -c 'import sys; sys.path.insert(0, sys.argv[1]); import wb_session; print(wb_session.parse(sys.argv[2], {"finish"}))' "$REPO/lib" "$1"; }
+assert_eq "parse: a close command" "$(parsec 'scripts/finish acme-x1y --pr 7 --reason "x" --apply')" "[('close', ['acme-x1y'])]"
+assert_eq "parse: a close command after cd, by path" "$(parsec 'cd /r && ./scripts/finish acme-x1y --pr 7')" "[('close', ['acme-x1y'])]"
+assert_eq "parse: a close command's name in an echo" "$(parsec 'echo scripts/finish acme-x1y')" "[]"
+assert_eq "parse: a close command with no id" "$(parsec 'scripts/finish --help')" "[]"
+assert_eq "parse: no close commands, not a close" "$(parse 'scripts/finish acme-x1y')" "[]"
 
 # --- background: which Bash calls run in the background (pre-tool-use)
 inv() { WORKBENCH_CONFIG="$T/cfg/spaces.toml" python3 -c 'import sys; sys.path.insert(0, sys.argv[1]); import wb_session as w; print(w.invokes(sys.argv[2], w.background_names()))' "$REPO/lib" "$1"; }
@@ -204,6 +211,17 @@ setstatus acme-x1y open
 assert_eq "reopen of another bead: silent" "$(ptu p3 'bd reopen acme-x1y')" ""
 setstatus acme-x1y in_progress
 assert_eq "close of another bead: silent" "$(ptu p3 'bd close acme-x1y')" ""
+# the space's own close command (close_cmd) counts as a close too: its script runs bd close
+# where the hook can't see it (wb-rvq)
+printf '[[space]]\nname = "Acme"\nroot = "%s"\nclose_cmd = "scripts/finish {id} --pr {pr} --apply"\n' "$S" > "$T/cc.toml"
+printf '%s' '{"bead":"acme-x1y","title":"Fix fabric PO search","root":"'"$S"'","since":"x","done":false,"named":null}' > "$WB_STATE_DIR/sessions/c1.json"
+assert_eq "close command, bead still open (a dry run): silent" "$(WORKBENCH_CONFIG="$T/cc.toml" ptu c1 'scripts/finish acme-x1y --pr 7')" ""
+setstatus acme-x1y closed
+out="$(WORKBENCH_CONFIG="$T/cc.toml" ptu c1 'scripts/finish acme-x1y --pr 7 --reason "merged" --apply')"
+assert_eq "close command: notice" "$(printf '%s' "$out" | msg)" "✓ x1y closed · this session is done"
+assert_contains "close command: close-out" "$(printf '%s' "$out" | pctx)" "bin/wb-next acme-x1y"
+assert_contains "close command: done" "$(binding c1)" '"done": true'
+setstatus acme-x1y in_progress
 out="$(ptu p1 'bd update acme-q9z --claim')"
 assert_contains "claim after done: recommends fresh" "$(printf '%s' "$out" | pctx)" "starting fresh is recommended"
 assert_contains "claim after done: says it's closed" "$(printf '%s' "$out" | pctx)" "which is closed"
