@@ -31,6 +31,7 @@ protocol      = "docs/PROTOCOL.md"  # optional: read first in every session
 # before_end  = 'test -f ~/.local/state/acme-ok/$WB_SHA'    # end-session refuses if this fails
 # after_end   = '~/.config/workbench/hooks/acme-cleanup'    # after removal, in WB_SOURCE; a failure only warns
 # claim_check = 'python3 -I scripts/claim-check.py "$WB_BEAD" --branch "$WB_BRANCH"'  # new-session refuses the bead unless it exits 0
+# close_cmd   = 'scripts/close {id} --pr {pr} --reason "<what shipped>" --apply'  # wb-ship prints this, filled in, once merged (default: bd close)
 # session_cmd = "my-session"        # default: workbench's own bin/new-session
 
 # One entry per folder; sessions start in the folder itself.

@@ -163,6 +163,31 @@ assert_not_contains "closed and merged: nothing to do for the bead" "$out" "bd c
 assert_not_contains "closed and merged: no warning" "$out" "already closed"
 checks '[{"name":"tests","bucket":"fail","link":"l"}]'; fresh; out=$("$S" "$w" 2>&1)
 assert_contains "closed while its PR is red: says so too" "$out" "acme-3 is already closed, but PR #7 isn't merged"
+
+# ---- a space with its own close command (close_cmd): that, filled in, instead of bd close (wb-rvq)
+conf "$h" 'close_cmd = '"'"'scripts/finish {id} --pr {pr} --reason "<what shipped; what did not>" --apply'"'"
+printf '[{"id":"acme-3","title":"Order","status":"in_progress","notes":"Branch: feat/order (worktree at %s)"}]\n' "$w" > "$h/.beads/fake.json"
+checks "$GREEN_JSON"; fresh
+out=$(FAKE_GH_VIEW='{"state":"MERGED","mergedBy":{"login":"owner"},"labels":[],"url":"u"}' "$S" "$w" 2>&1)
+assert_contains "close_cmd, merged while it waited: the space's command with the id and PR filled in" "$out" \
+  "close acme-3 now, from $w: scripts/finish acme-3 --pr 7 --reason \"<what shipped; what did not>\" --apply"
+assert_not_contains "close_cmd: no bare bd close" "$out" "bd close"
+fresh; out=$(FAKE_GH_PRS="[{\"number\":9,\"state\":\"MERGED\",\"headRefOid\":\"$osha\",\"url\":\"u\"}]" "$S" "$w" 2>&1)
+assert_contains "close_cmd, already merged: filled in with that PR" "$out" "scripts/finish acme-3 --pr 9 --reason"
+out=$("$S" "$w" 2>&1)
+assert_contains "close_cmd, still open: no close yet" "$out" "Leave acme-3 in progress until PR #7 merges"
+assert_not_contains "close_cmd, still open: no command yet" "$out" "scripts/finish"
+conf "$h"
+# the space's root is a folder inside the repo: the command runs from that folder in the worktree
+h2="$T/mono"; setup_repo "$h2"; mkdir -p "$h2/app"; : > "$h2/app/keep"; git -C "$h2" add app/keep; git -C "$h2" commit -q -m app
+git -C "$h2" push -q origin main; mkstore "$h2/app"
+printf '[[space]]\nname = "Acme"\nroot = "%s"\nworktrees = true\nspace_key = "acme"\nclose_cmd = "scripts/finish {id} --pr {pr}"\n' "$h2/app" > "$WORKBENCH_CONFIG"
+w2=$(wt "$h2" feat/sub); commit "$w2" s
+printf '[{"id":"acme-4","title":"Sub","status":"in_progress","notes":"Branch: feat/sub (worktree at %s)"}]\n' "$w2" > "$h2/app/.beads/fake.json"
+fresh; out=$(FAKE_GH_VIEW='{"state":"MERGED","mergedBy":{"login":"owner"},"labels":[],"url":"u"}' "$S" "$w2" 2>&1)
+assert_contains "close_cmd, root in a subfolder: run from that folder of the worktree" "$out" \
+  "close acme-4 now, from $w2/app: scripts/finish acme-4 --pr 7"
+conf "$h"
 printf '[]\n' > "$h/.beads/fake.json"
 
 # ---- the space's GitHub account, as new-session uses it

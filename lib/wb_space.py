@@ -1,6 +1,7 @@
 """Which space a folder belongs to, and whether it's a linked worktree. Shared by the status
 line segment (bin/wb-statusline-space) and the tabs view (bin/wb-tabs)."""
 import functools
+import json
 import os
 import subprocess
 
@@ -26,6 +27,16 @@ def rows():
     except (OSError, subprocess.SubprocessError):
         return []
     return [] if out.returncode else [line.split("\t") for line in out.stdout.splitlines()]
+
+
+def close_cmds():
+    """{label: close_cmd} for the spaces that set one (wb-spaces --close-cmds); {} when it can't say."""
+    try:
+        out = subprocess.run([WB_SPACES, "--close-cmds"], capture_output=True, text=True, timeout=3)
+        d = json.loads(out.stdout) if not out.returncode else {}
+    except (OSError, subprocess.SubprocessError, ValueError):
+        return {}
+    return {k: v for k, v in d.items() if isinstance(v, str) and v} if isinstance(d, dict) else {}
 
 
 def roots(space_rows=None):

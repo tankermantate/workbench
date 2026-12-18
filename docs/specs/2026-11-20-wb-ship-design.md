@@ -79,6 +79,13 @@ worktree by default:
    `bd close` it sees in a Bash command. A pull request that isn't merged (green and open, red, or
    conflicting) says to leave the bead in progress until it merges, or, when the bead is closed
    already, warns and names `bd reopen <id>`.
+   A space whose repo closes beads through its own script (one that checks the merge, ticks an
+   epic's checklist and reports) sets `close_cmd` in spaces.toml (wb-rvq): the merged line is then
+   `close <id> now, from <its folder in the worktree>: <close_cmd>`, with `{id}` and `{pr}` filled
+   in (a plain replace, so other braces in the template stay). Printed `bd close`, sessions ran
+   exactly that and skipped the script. The session hook counts a line running that command (by
+   its program's name) on the session's bead as a close, since its script runs `bd close` out of
+   the hook's sight; the hook's usual `bd show` still confirms the bead is closed.
 
 The space's `before_end` is `end-session`'s alone again. wb-ship ran it at merge time because a
 merge put the work beyond it; with no merge here, a gate that has to hold before merging belongs

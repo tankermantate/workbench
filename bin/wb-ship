@@ -29,6 +29,8 @@ Exit: 0 green (reported), merged, or nothing to ship · 1 refused, red, or a fai
 
 The space's gh_account is switched to first, as new-session does. Its bead (the one linked to
 the worktree) gets a note when the pull request opens, and once when wb-ship finds it merged.
+Merged, it prints the close to run: the space's close_cmd ({id}, {pr} filled in) if it sets one,
+else bd close.
 WB_GH, WB_BD, WB_CLAUDE, WB_REVIEW_DIR (default ~/.cache/workbench/reviews), WB_REVIEW_TIMEOUT
 (seconds, default 900) and WB_SHIP_INTERVAL (seconds between looks, default 10) are test seams.
 """
@@ -109,7 +111,7 @@ def space_for(top, main):
     r = (keyed or found)[0]
     unset = lambda i: None if len(r) <= i or r[i] == "-" else r[i]  # noqa: E731
     return {"key": r[6], "label": r[0], "root": r[2], "claude_config": unset(7), "gh": unset(10),
-            "before_end": unset(12)}
+            "before_end": unset(12), "close_cmd": wb_space.close_cmds().get(r[0])}
 
 
 def reviewer_env(space):
@@ -193,8 +195,9 @@ def gh_switch(account):
 class Bead:
     """The bead linked to the worktree, noted on as the work ships; quiet when there's none."""
 
-    def __init__(self, source, top):
-        self.id, self.source = None, source
+    def __init__(self, source, top, close_cmd=None, where=None):
+        """close_cmd: the space's own command to close the bead (spaces.toml), run from where."""
+        self.id, self.source, self.close_cmd, self.where = None, source, close_cmd, where or top
         if source:
             rc, out, _ = run([os.path.join(HERE, "wb-backlog"), "claimed", source, top], timeout=30)
             self.id = (out or None) if not rc else None
@@ -224,7 +227,12 @@ class Bead:
         if data.get("status") == "closed":
             return ""
         # Claude runs the close, not wb-ship: the reason is Claude's to write, and the session hook's
-        # close-out (what's next) follows a bd close it sees in a Bash command
+        # close-out (what's next) follows a close it sees in a Bash command (bd close, or the
+        # space's close_cmd). A space's own command is what its sessions must run: printed bd
+        # close, they ran that and skipped the space's script.
+        if self.close_cmd:
+            cmd = self.close_cmd.replace("{id}", self.id).replace("{pr}", str(number))  # not format: the template may hold braces
+            return f"  The work is merged, so close {self.id} now, from {self.where}: {cmd}\n"
         return f"  The work is merged, so close {self.id} now: bd close {self.id} --reason=\"<what shipped; what did not>\"\n"
 
     def open_(self, number):
@@ -381,11 +389,12 @@ def ship(target, wait):
     space = space_for(top, main)
     if space and space["gh"]:
         gh_switch(space["gh"])
-    source = None
+    source, where = None, top
     if space:
         prefix = git("rev-parse", "--show-prefix", cwd=space["root"])[1].rstrip("/")
         source = os.path.join(main, prefix) if prefix else main
-    bead = Bead(source, top)
+        where = os.path.join(top, prefix) if prefix else top  # the space's folder, in this worktree
+    bead = Bead(source, top, space and space["close_cmd"], where)
 
     git("fetch", "--quiet", "origin", base, cwd=top)
     rc, out, err = gh("pr", "list", "--head", branch, "--base", base, "--state", "all",

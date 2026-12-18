@@ -373,13 +373,32 @@ def invokes(cmd, names):
     return None
 
 
-def parse(cmd):
+def close_programs():
+    """The programs of the spaces' own close commands (close_cmd's first word, by name): a
+    script that runs bd close itself, so a Bash line running it is a close too."""
+    import wb_space  # here, not at the top: only a line naming the session's bead needs it
+    progs = set()
+    for c in wb_space.close_cmds().values():
+        try:
+            words = shlex.split(c)
+        except ValueError:
+            continue
+        if words and os.path.basename(words[0]) not in ("bd", ""):
+            progs.add(os.path.basename(words[0]))
+    return progs
+
+
+def parse(cmd, closers=()):
     """[("claim", ids) | ("close", ids) | ("reopen", ids) | ("create-claim", [])] for each bd
-    command in a Bash command line that claims, closes, reopens or creates-and-claims."""
+    command in a Bash command line that claims, closes, reopens or creates-and-claims. A command
+    whose program is named in closers (close_programs) closes its first argument."""
     found = []
     for seg in _segments(cmd or ""):
         while seg and re.fullmatch(r"\w+=.*", seg[0]):  # FOO=1 bd …
             seg = seg[1:]
+        if len(seg) >= 2 and os.path.basename(seg[0]) in closers and not seg[1].startswith("-"):
+            found.append(("close", [seg[1]]))
+            continue
         if len(seg) < 2 or not (seg[0] == "bd" or seg[0].endswith("/bd")):
             continue
         verb, rest = seg[1], seg[2:]

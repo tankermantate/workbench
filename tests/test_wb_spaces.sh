@@ -139,6 +139,32 @@ assert_eq "--judge-env: JSON by label; a glob space's folders share it; none is 
   "$(printf '%s' "$out" | python3 -c 'import json, sys; d = json.load(sys.stdin); print(d["A"]["HTTPS_PROXY"], d["A"]["CLAUDE_CODE_USE_BEDROCK"], d["alpha"], d["my proj"], d["B"])')" \
   "http://proxy.acme.test:3128 1 {'AWS_REGION': 'us-east-1'} {'AWS_REGION': 'us-east-1'} {}"
 assert_eq "judge_env leaves the 15 TSV fields alone" "$(WORKBENCH_CONFIG="$T/je.toml" "$WS" | awk -F'\t' '{print NF}' | sort -u)" "15"
+# close_cmd: the space's own command to close a bead once its pull request merges (wb-rvq)
+cat > "$T/cc.toml" <<EOF
+[[space]]
+name = "A"
+root = "$T/acme"
+close_cmd = 'scripts/finish {id} --pr {pr} --reason "<why>" --apply'
+
+[[space]]
+name = "B"
+root = "$T/acme"
+EOF
+out="$(WORKBENCH_CONFIG="$T/cc.toml" "$WS" --close-cmds)"; rc=$?
+assert_eq "--close-cmds exits 0" "$rc" "0"
+assert_eq "--close-cmds: JSON by label; a space without one is absent" \
+  "$(printf '%s' "$out" | python3 -c 'import json, sys; d = json.load(sys.stdin); print(d["A"], "B" in d)')" \
+  'scripts/finish {id} --pr {pr} --reason "<why>" --apply False'
+assert_eq "close_cmd leaves the 15 TSV fields alone" "$(WORKBENCH_CONFIG="$T/cc.toml" "$WS" | awk -F'\t' '{print NF}' | sort -u)" "15"
+cc_bad() {  # cc_bad NAME TOML-VALUE MESSAGE
+  printf '[[space]]\nname = "A"\nroot = "%s"\nclose_cmd = %s\n' "$T/acme" "$2" > "$T/ccbad.toml"
+  out="$(WORKBENCH_CONFIG="$T/ccbad.toml" "$WS" 2>&1)"; rc=$?
+  assert_eq "close_cmd $1 is invalid" "$rc" "4"
+  assert_contains "close_cmd $1: says why" "$out" "$3"
+}
+cc_bad "without {id}" '"scripts/finish --apply"' "close_cmd must name the bead as {id}"
+cc_bad "on two lines" '"scripts/finish {id}\nrm x"' "close_cmd must be one line without tabs"
+cc_bad "as a list" '["scripts/finish", "{id}"]' "close_cmd must be one line without tabs"
 je_bad() {  # je_bad NAME TOML-VALUE MESSAGE
   printf '[[space]]\nname = "A"\nroot = "%s"\njudge_env = %s\n' "$T/acme" "$2" > "$T/jebad.toml"
   out="$(WORKBENCH_CONFIG="$T/jebad.toml" "$WS" --judge-env 2>&1)"; rc=$?
