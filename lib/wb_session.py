@@ -373,31 +373,48 @@ def invokes(cmd, names):
     return None
 
 
-def close_programs():
-    """The programs of the spaces' own close commands (close_cmd's first word, by name): a
-    script that runs bd close itself, so a Bash line running it is a close too."""
+def close_templates(root):
+    """The space's own close command (close_cmd) as words, in a list ([] without one): a script
+    that runs bd close itself, so a Bash line running it is a close too."""
     import wb_space  # here, not at the top: only a line naming the session's bead needs it
-    progs = set()
-    for c in wb_space.close_cmds().values():
-        try:
-            words = shlex.split(c)
-        except ValueError:
+    real = os.path.realpath(root or "")
+    for r, c in wb_space.close_cmds().items():
+        if os.path.realpath(r) == real:
+            try:
+                words = shlex.split(c)
+            except ValueError:
+                return []
+            return [words] if "{id}" in words and words[0] != "{id}" else []
+    return []
+
+
+def _closes(seg, template):
+    """The bead id a command (as words) closes by the template, or None. The id is the word where
+    the template has {id}; each word before it must match, by name for a path (./scripts/x is
+    scripts/x), with any word holding {pr} matching anything."""
+    k = template.index("{id}")
+    if len(seg) <= k or seg[k].startswith("-"):
+        return None
+    for want, got in zip(template[:k], seg[:k]):
+        if "{pr}" in want:
             continue
-        if words and os.path.basename(words[0]) not in ("bd", ""):
-            progs.add(os.path.basename(words[0]))
-    return progs
+        if want != got and not ("/" in want + got and os.path.basename(want) == os.path.basename(got)):
+            return None
+    return seg[k]
 
 
 def parse(cmd, closers=()):
     """[("claim", ids) | ("close", ids) | ("reopen", ids) | ("create-claim", [])] for each bd
-    command in a Bash command line that claims, closes, reopens or creates-and-claims. A command
-    whose program is named in closers (close_programs) closes its first argument."""
+    command in a Bash command line that claims, closes, reopens or creates-and-claims. closers:
+    the space's close command templates (close_templates); a command matching one closes the
+    bead where the template has {id}."""
     found = []
     for seg in _segments(cmd or ""):
         while seg and re.fullmatch(r"\w+=.*", seg[0]):  # FOO=1 bd …
             seg = seg[1:]
-        if len(seg) >= 2 and os.path.basename(seg[0]) in closers and not seg[1].startswith("-"):
-            found.append(("close", [seg[1]]))
+        bead = next((i for i in (_closes(seg, t) for t in closers) if i), None)
+        if bead:
+            found.append(("close", [bead]))
             continue
         if len(seg) < 2 or not (seg[0] == "bd" or seg[0].endswith("/bd")):
             continue

@@ -147,14 +147,15 @@ root = "$T/acme"
 close_cmd = 'scripts/finish {id} --pr {pr} --reason "<why>" --apply'
 
 [[space]]
-name = "B"
-root = "$T/acme"
+name = "A"
+root = "$T/side/alpha"
 EOF
 out="$(WORKBENCH_CONFIG="$T/cc.toml" "$WS" --close-cmds)"; rc=$?
 assert_eq "--close-cmds exits 0" "$rc" "0"
-assert_eq "--close-cmds: JSON by label; a space without one is absent" \
-  "$(printf '%s' "$out" | python3 -c 'import json, sys; d = json.load(sys.stdin); print(d["A"], "B" in d)')" \
-  'scripts/finish {id} --pr {pr} --reason "<why>" --apply False'
+# by root, not label: two spaces can share a label (wb-rvq review)
+assert_eq "--close-cmds: JSON by root; a space without one is absent, even one sharing its label" \
+  "$(printf '%s' "$out" | T="$T" python3 -c 'import json, os, sys; d = json.load(sys.stdin); t = os.environ["T"]; print(d[t + "/acme"], len(d))')" \
+  'scripts/finish {id} --pr {pr} --reason "<why>" --apply 1'
 assert_eq "close_cmd leaves the 15 TSV fields alone" "$(WORKBENCH_CONFIG="$T/cc.toml" "$WS" | awk -F'\t' '{print NF}' | sort -u)" "15"
 cc_bad() {  # cc_bad NAME TOML-VALUE MESSAGE
   printf '[[space]]\nname = "A"\nroot = "%s"\nclose_cmd = %s\n' "$T/acme" "$2" > "$T/ccbad.toml"

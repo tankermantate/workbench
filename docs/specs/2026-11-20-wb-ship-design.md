@@ -83,9 +83,12 @@ worktree by default:
    epic's checklist and reports) sets `close_cmd` in spaces.toml (wb-rvq): the merged line is then
    `close <id> now, from <its folder in the worktree>: <close_cmd>`, with `{id}` and `{pr}` filled
    in (a plain replace, so other braces in the template stay). Printed `bd close`, sessions ran
-   exactly that and skipped the script. The session hook counts a line running that command (by
-   its program's name) on the session's bead as a close, since its script runs `bd close` out of
-   the hook's sight; the hook's usual `bd show` still confirms the bead is closed.
+   exactly that and skipped the script. The session hook counts a line running that command on the
+   session's bead as a close: the bead is the word where the template has `{id}`, and each word
+   before it must match the template's (a path by its name, a word holding `{pr}` anything), so
+   `python3 scripts/close.py {id}` and `scripts/close --bead {id}` work too. The command is looked up
+   by the space's root, not its label, which two spaces can share. Such a script runs `bd close` out
+   of the hook's sight; the hook's usual `bd show` still confirms the bead is closed.
 
 The space's `before_end` is `end-session`'s alone again. wb-ship ran it at merge time because a
 merge put the work beyond it; with no merge here, a gate that has to hold before merging belongs
