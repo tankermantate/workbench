@@ -672,6 +672,32 @@ cp "$T/goals.keep" "$P/acme/goals.md"
 
 # the judge times out: nothing applied, even though it wrote decisions.json first
 reset_stores; : > "$T/bd.log"; s=$SECONDS
+# ctrl-c: the judge stops too, and the run leaves nothing to review and no failure notice
+STOP="$(FAKE_CLAUDE_SLEEP=60 python3 - "$WG" "$G" <<'PY'
+import glob, os, signal, subprocess, sys, time
+wg, g = sys.argv[1:]
+env = {**os.environ, "WB_GROOM_DIR": g}
+seen = set(glob.glob(g + "/acme/2*"))
+p = subprocess.Popen([wg, "run", "acme"], env=env, start_new_session=True, stdout=subprocess.DEVNULL, stderr=subprocess.PIPE,
+                     text=True, preexec_fn=lambda: signal.signal(signal.SIGINT, signal.default_int_handler))
+kids = lambda: subprocess.run(["pgrep", "-P", str(p.pid)], capture_output=True, text=True).stdout.split()
+run = []
+for _ in range(300):
+    run = [r for r in glob.glob(g + "/acme/2*") if r not in seen and os.path.exists(r + "/judge.json")]
+    if run and kids():
+        break
+    time.sleep(0.1)
+time.sleep(0.5)
+judge = kids()
+os.kill(p.pid, signal.SIGINT)
+err = p.communicate(timeout=20)[1]
+alive = [k for k in judge if subprocess.run(["kill", "-0", k], capture_output=True).returncode == 0]
+print(p.returncode, len(judge), len(alive), os.path.exists(run[0] + "/reviewed"), "stopped; nothing applied" in err)
+PY
+)"
+assert_eq "ctrl-c: exit 130, its judge stopped, marked reviewed, says so" "$STOP" "130 1 0 True True"
+rm -rf "$(newest acme)"
+
 WB_GROOM_TIMEOUT=1 FAKE_CLAUDE_SLEEP=30 groom acme >/dev/null 2>"$T/err"; rc=$?
 R="$(newest acme)"
 assert_eq "timeout: exit 10" "$rc" "10"

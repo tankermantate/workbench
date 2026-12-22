@@ -904,6 +904,12 @@ def run_judge(argv, cwd, env, timeout, out_path, err_path):
             _killpg(p.pid, signal.SIGKILL)  # whatever in the group ignored SIGTERM
             p.wait()
             return None, True
+        except KeyboardInterrupt:
+            # ctrl-c in the terminal reaches wb-groom but not the judge's own group: without this
+            # the judge would work on, unseen and unread
+            _killpg(p.pid, signal.SIGKILL)
+            p.wait()
+            raise
 
 
 def _killpg(pgid, sig):

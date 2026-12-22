@@ -462,8 +462,30 @@ def groom_space(space):
         except OSError as e:
             print(f"wb-groom: {label}: cannot make a run dir: {e}", file=sys.stderr)
             return EXIT_RUN_DIR
-        print(f"{label}: {run_dir}")
-        return groom_in(space, base, os.path.realpath(run_dir))
+        print(f"{label}: {run_dir}", flush=True)
+        try:
+            return groom_in(space, base, os.path.realpath(run_dir))
+        except KeyboardInterrupt:
+            return stopped(label, run_dir)
+
+
+EXIT_STOPPED = 130  # ctrl-c, as a shell reports it
+
+
+def stopped(label, run_dir):
+    """The owner stopped this run (wb-kvx.38). Before the judge answered there is nothing to review
+    and no failure to report, so it is marked reviewed; after, it stays: beads may have changed."""
+    if os.path.exists(os.path.join(run_dir, "decisions.json")):
+        print(f"wb-groom: {label}: stopped while applying; review it: {run_dir}", file=sys.stderr)
+        return EXIT_STOPPED
+    try:
+        with open(os.path.join(run_dir, "summary.md"), "w", encoding="utf-8") as f:
+            f.write("stopped by hand before the judge finished; nothing applied\n")
+        cmd_reviewed(run_dir)
+    except OSError as e:
+        print(f"wb-groom: {label}: cannot record the stop: {e}", file=sys.stderr)
+    print(f"wb-groom: {label}: stopped; nothing applied", file=sys.stderr)
+    return EXIT_STOPPED
 
 
 def lift(judge_dir, run_dir, name):
@@ -643,6 +665,8 @@ def cmd_run(target):
                 print(f"wb-groom: {space['label']}: crashed: {type(e).__name__}: {e}", file=sys.stderr)
                 failed.append(f"{space['label']} (crashed)")
                 continue
+            if code == EXIT_STOPPED:
+                return code  # ctrl-c means stop, not "on to the next space"
             if code != 0:
                 failed.append(f"{space['label']} (exit {code})")
     if failed:

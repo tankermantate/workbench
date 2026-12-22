@@ -146,18 +146,14 @@ what's protected, anything dated. The last step sets the plan's date, and from t
 counts the plan as real. For Demo, goals like "learn the launcher" and "try planning in Desktop"
 are enough. Type `/exit` when Claude says it's done.
 
-**b. Groom, and review it.** In Terminal:
-
-```bash
-wb-groom run Demo
-```
+**b. Groom, and review it.** Open a new tab, pick Demo, then **✦ groom now**, and press Enter.
 
 This runs Claude once (it counts against your Claude usage, like any session) and takes a few
-minutes. Use the space's name as the launcher shows it. Grooming applies what it's allowed to on
+minutes. (`wb-groom run Demo` does the same from any terminal.) Grooming applies what it's allowed to on
 its own: it puts beads in NOW and NEXT, iceboxes unprotected beads that serve no goal, and flags
-beads that need attention. Everything else becomes a proposal for you to decide. Open a new tab:
-Demo shows `groomed <day> · review`. Pick Demo, then **✦ review <day>'s grooming**. Claude walks
-you through the summary one group at a time (what's due, the new sprint, the proposals) and
+beads that need attention. Everything else becomes a proposal for you to decide, and the review
+opens by itself when grooming is done. (Leave it for later and Demo's work screen keeps a
+**✦ review <day>'s grooming** row.) Claude walks you through the summary one group at a time (what's due, the new sprint, the proposals) and
 applies what you accept. To put back something grooming applied, tell Claude: it undoes that bead
 exactly. When you've been through it all, Claude marks the run reviewed, and the `review` note
 goes away.

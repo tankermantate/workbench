@@ -176,6 +176,31 @@ _wb_start_strategy() {
   return 0   # Claude ran: whatever it exited with, the launcher is done
 }
 
+# The work screen's groom-now row: a grooming run in this tab, then its review. It asks first: the
+# run takes minutes, spends the space's Claude usage and may relabel beads. Returns 1 to go back
+# to screen 2 when nothing ran or there is nothing to review.
+_wb_groom_now() {
+  local ans run
+  print -u2 "Groom $s[1] now: Claude checks every task against your goals, usually in 2 to 5 minutes."
+  print -u2 "It may change which tasks are under this week and up next, shelve unprotected ones and flag"
+  print -u2 "what needs you. Everything else waits for your yes in the review, which opens when it's done."
+  read -r "ans?Enter to start, q to go back: " || return 1
+  [[ -z $ans ]] || return 1
+  if [[ -n ${WORKBENCH_DRY_RUN-} ]]; then
+    print -r -- "DRY-RUN: wb-groom run $s[1]"
+    return 0
+  fi
+  print -u2 "Grooming… (started ${(%):-%D{%H:%M}}; ctrl-c stops it, with nothing changed)"
+  if ! run=$(${WB_GROOM:-$WORKBENCH_HOME/bin/wb-groom} run $s[1]); then
+    print -u2 "workbench: grooming did not finish (wb-groom said why, above)."
+    _wb_tabs_pause   # fzf's redraw would hide the reason
+    return 1
+  fi
+  run=${${(f)run}[1]#$s[1]: }   # its first line: <space>: <run dir>
+  [[ -d $run ]] || { print -u2 "workbench: grooming finished, but its run folder wasn't found."; _wb_tabs_pause; return 1 }
+  _wb_start_review $run
+}
+
 # The printed tabs view, or what went wrong: fzf's redraw would hide either, so wait for Enter.
 # Returns 1 on EOF, when no Enter is coming.
 _wb_tabs_pause() {
@@ -478,9 +503,10 @@ _wb_main() {
       claimed) _wb_start_claimed $p[2] $p[3] && return 0 ;;
       review)  _wb_start_review $p[3]; return 0 ;;
       strategy) _wb_start_strategy && return 0 ;;
+      groom)   _wb_groom_now && return 0 ;;
       # it asks first (it makes a repo off this Mac), then screen 2 again, without the row once done
       publish) $WORKBENCH_HOME/bin/wb-publish $s[3]; _wb_tabs_pause || return 0 ;;
-    esac                          # sep/msg rows, a declined ◐, a failed strategy start, publish: screen 2 again
+    esac                          # sep/msg rows, a declined ◐, a failed strategy start, a grooming that didn't run, publish: screen 2 again
   done
 }
 

@@ -195,7 +195,15 @@ one whose judge fails or leaves no `decisions.json`; its summary says why (quoti
 error from `judge.json`, and saying to log in again on the space's Claude account when that error
 is an expired login). A run holds
 `<groom dir>/<space>/.lock`; a second run for that space exits 9 (`a grooming run is in progress`).
-`--all` grooms every space with a plan directory and goes on past a failed one. A missing or stale
+`--all` grooms every space with a plan directory and goes on past a failed one.
+**Groom now** (added 2026-12-22, wb-kvx.38): the work screen of a space whose bead store reads and
+whose plan is ok or due has `✦ groom now`, after the review and strategy rows. A missing or stale plan
+would apply nothing, so there the strategy row is the way in. It asks first (the run takes minutes,
+spends Claude usage and may relabel beads), runs `wb-groom run <space>` in the tab, then opens the
+review of that run; when the run fails or another holds the lock it shows why and goes back to the
+work screen. Ctrl-c kills the judge, which has its own process group and would otherwise work on
+unseen, and exits 130; a run stopped before the judge answered is marked reviewed, so it is neither
+offered for review nor reported as failed. `--all` stops there too. A missing or stale
 plan still runs the judge, and its summary leads with `strategy session needed`. The summary ends
 with `N earlier runs not yet reviewed` when any run dir that has something to review lacks a
 `reviewed` file (review writes it).

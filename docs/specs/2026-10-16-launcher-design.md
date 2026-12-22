@@ -122,6 +122,8 @@ you are working before deciding what to do in it.
   dates: goals set, last finished grooming, next one when the schedule is installed. A plan that is
   missing, undated or unreadable adds nothing. It is in fzf's `--header`, read once when the screen
   opens, so ctrl-r doesn't re-read it; the numbered menu prints it before the list.
+- **Groom now** (added 2026-12-22, wb-kvx.38): `✦ groom now` grooms the space in this tab and opens
+  the review; see the planning-rituals spec for when it shows and what stopping it does.
 - **Each row names its epic** (added 2026-10-22; after the title since 2026-12-05): a dim column
   of fixed width (20) holds the bead's direct parent's title, a leading "EPIC:" dropped and a long
   one cut with `…`. Urgency stays the order; the column is so the most urgent work in one epic can
