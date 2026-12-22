@@ -59,6 +59,12 @@ Plan the spring planting|1|wave:1
 Order seeds before March|2|
 EOF
 
+# Acme has a plan, so its work screen shows a goal
+mkdir -p "$H/.config/workbench/plans/Acme"
+printf 'date: %s\n\n## Goals this month\nDone when: every order shows its delivery date, and totals always add up.\n' \
+  "$(date +%Y-%m-%d)" > "$H/.config/workbench/plans/Acme/goals.md"
+echo 'labels: protected' > "$H/.config/workbench/plans/Acme/protected.md"
+
 cat > "$H/.config/workbench/spaces.toml" <<EOF
 [launcher]
 update_check = false
@@ -145,7 +151,7 @@ sleep 0.3
 tmux -L $SOCK send-keys Enter
 wait_for "Acme ›"
 wait_for "start here"
-tmux -L $SOCK send-keys Down Down Down   # past ✦ start a plan and the divider, onto the top bead
+tmux -L $SOCK send-keys Down Down   # past the divider, onto the top bead
 wait_for "Done when"
 shot launcher-work "Workbench: choose the work"
 

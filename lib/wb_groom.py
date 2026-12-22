@@ -88,6 +88,23 @@ def read_plan(plan_dir):
     return Plan(plan_dir, goals_date, sizes["now"], sizes["next"], labels, protected is not None)
 
 
+def goal_text(plan_dir):
+    """(heading, text) for the month's goal in PLAN_DIR/goals.md: `goal` and its "Done when"
+    paragraph, else `goals` and each numbered goal's name (up to its first colon, full stop or
+    bracket). None when there is neither. "Not goals" is never read as a goal."""
+    text = _read(os.path.join(plan_dir, "goals.md")) or ""
+    text = re.split(r"^#+\s*not goals\b", text, maxsplit=1, flags=re.I | re.M)[0]
+    clean = lambda t: " ".join("".join(c if c.isprintable() else " " for c in re.sub(r"[*`]", "", t)).split())
+    para = r"(.*(?:\n(?!\s*(?:$|#|[-*]\s|\d+[.)]\s)).*)*)"  # to a blank line, a heading or a list item
+    m = re.search(r"^[\s>*-]*done when\b[:*\s]*" + para, text, re.I | re.M)
+    if m and clean(m.group(1)):
+        return "goal", clean(m.group(1))
+    names = [re.split(r":\s|\.\s|\s\(", clean(g) + " ")[0].strip()
+             for g in re.findall(r"^\s*\d+[.)]\s+" + para, text, re.M)]
+    names = [n for n in names if n]
+    return ("goals", " · ".join(names)) if names else None
+
+
 def load_plan(space):
     root = os.environ.get("WB_PLANS_DIR") or os.path.expanduser("~/.config/workbench/plans")
     return read_plan(os.path.join(root, space))

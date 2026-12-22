@@ -1021,6 +1021,51 @@ assert_eq "missed: a space with no plan dir is not in run --all" "$(mst acme | g
 mkdir -p "$MP/acme"; cp "$FX/plan/"* "$MP/acme/"; rm -rf "$MG/acme"; mkdir -p "$MG/acme"
 assert_eq "missed: a space never groomed says nothing (its plan may postdate the run)" "$(mst acme)" ""
 
+# goal: what the work screen's header says of the plan
+GP="$T/goal-plans"; GG="$T/goal-groom"; GA="$T/goal-agents"; mkdir -p "$GP/acme" "$GG/acme" "$GA"
+goal() { WB_PLANS_DIR="$GP" WB_GROOM_DIR="$GG" WB_LAUNCH_AGENTS_DIR="$GA" WB_TODAY="${DAY:-2026-12-22}" "$WG" goal "$@" 2>&1; }
+cat > "$GP/acme/goals.md" <<'EOF'
+# Goals (Acme)
+
+date: 2026-12-21
+
+## Goals this month (in your words)
+Done when: by the end of January every order ships by its
+promised date, and **nobody** has to ask.
+
+1. Orders ship on time (acme-1).
+
+## Not goals this month
+1. Redesigning the storefront.
+EOF
+assert_eq "goal: the Done when paragraph, wrapped, then the dates; never groomed" "$(goal acme 40)" \
+"goal: by the end of January every order
+      ships by its promised date, and
+      nobody has to ask.
+goals set Mon 21 Dec · not groomed yet"
+: > "$GA/workbench.groom.plist"
+assert_eq "goal: scheduled, the next Saturday" "$(goal acme 90 | tail -1)" "goals set Mon 21 Dec · not groomed yet · next grooming Sat 26 Dec"
+mkdir -p "$GG/acme/20261219-0600" "$GG/acme/20261220-0900"
+: > "$GG/acme/20261219-0600/summary.md"; : > "$GG/acme/20261219-0600/decisions.json"; : > "$GG/acme/20261220-0900/summary.md"
+assert_contains "goal: the last grooming, a failed run not counted" "$(goal acme 90)" "· groomed Sat 19 Dec · next grooming Sat 26 Dec"
+assert_contains "goal: on Saturday before the run, next is today" "$(DAY=2026-12-26 goal acme 90)" "next grooming Sat 26 Dec"
+mkdir -p "$GG/acme/20261226-0600"; : > "$GG/acme/20261226-0600/summary.md"; : > "$GG/acme/20261226-0600/decisions.json"
+assert_contains "goal: ... and after it, a week on" "$(DAY=2026-12-26 goal acme 90)" "groomed Sat 26 Dec · next grooming Sat 2 Jan"
+printf 'date: 2026-12-21\n## Goals this month\n1. Orders ship on time: every one\n   by its date (acme-1).\n2. **Books match.** Each month.\n\n## Not goals this month\n1. Redesign\n' > "$GP/acme/goals.md"
+assert_eq "goal: no Done when, each goal's name" "$(goal acme 90 | head -1)" "goals: Orders ship on time · Books match"
+printf 'date: 2026-12-21\n## Goals\nDone when: %s\n' "$(printf 'word %.0s' {1..80})" > "$GP/acme/goals.md"
+assert_eq "goal: at most three lines, then the dates" "$(goal acme 40 | wc -l | tr -d ' ') $(goal acme 40 | sed -n 3p | grep -c '…$')" "4 1"
+cp "$REPO/lib/plan-templates/goals.md" "$GP/acme/goals.md"
+assert_eq "goal: a template never dated says nothing" "$(goal acme; echo "rc=$?")" "rc=0"
+printf 'date: 2026-12-21\nno goals here\n' > "$GP/acme/goals.md"
+assert_eq "goal: a dated plan with no goals in it says nothing" "$(goal acme; echo "rc=$?")" "rc=0"
+printf '\xff\xfe' > "$GP/acme/goals.md"
+assert_eq "goal: an unreadable plan says nothing" "$(goal acme; echo "rc=$?")" "rc=0"
+assert_eq "goal: no plan says nothing" "$(goal nope; echo "rc=$?")" "rc=0"
+strat="$(cat "$REPO/prompts/strategy.txt")"
+assert_contains "strategy prompt: labels this week's beads" "$strat" "--add-label wave:1"
+assert_contains "strategy prompt: ... and up next" "$strat" "wave:2"
+
 "$WG" reviewed "$SG/acme/20261017-0600" >"$T/out" 2>"$T/err"; assert_eq "reviewed: exit 0" "$?" "0"
 assert_eq "reviewed: writes the date" "$(cat "$SG/acme/20261017-0600/reviewed")" "$(date +%Y-%m-%d)"
 assert_eq "reviewed: the run is no longer offered" "$(st acme | grep -c '^review')" "0"
