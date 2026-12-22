@@ -34,11 +34,11 @@ plain() { printf '%s\n' "$1" | sed $'s/\e\\[[0-9;]*m//g' | tr -s ' '; }   # colo
 printf 'Acme\t-\t%s\ttrue\t1\tx\tacme\t-\t-\t0\n' "$T/acme" > "$T/start/spaces.tsv"
 out="$("$REPO/bin/wb-ui" render-work "$T/start" 1)"
 assert_eq "render-work kinds and order: a start-here pick is not listed again in its section" "$(printf '%s\n' "$out" | cut -f1,2 | tr '\n' ' ')" \
-  "hdr	 new	- sep	 open	acme-a2 open	acme-a1 open	acme-b1 sep	 open	acme-c1 open	acme-e1 claimed	acme-c2 "
+  "hdr	 new	- groom	- sep	 open	acme-a2 open	acme-a1 open	acme-b1 sep	 open	acme-c1 open	acme-e1 claimed	acme-c2 "
 assert_eq "render-work: no bead id twice" "$(printf '%s\n' "$out" | cut -f2 | grep -v '^-\{0,1\}$' | sort | uniq -d)" ""
 assert_eq "render-work: the header line counts open tasks" "$(printf '%s\n' "$out" | sed -n 1p | cut -f1,2,3,5)" "hdr		-	6 open tasks"
-assert_contains "render-work: start here after something new" "$(printf '%s\n' "$out" | sed -n 3p)" "── start here ──"
-assert_contains "render-work: a pick says why in plain words, dim" "$(printf '%s\n' "$out" | sed -n 4p)" $'\e[2mthis week · shape first\e[0m'
+assert_contains "render-work: start here after something new and groom now" "$(printf '%s\n' "$out" | sed -n 4p)" "── start here ──"
+assert_contains "render-work: a pick says why in plain words, dim" "$(printf '%s\n' "$out" | sed -n 5p)" $'\e[2mthis week · shape first\e[0m'
 assert_not_contains "render-work: no flow line when nothing was created or closed" "$out" "last 30 days"
 assert_contains "render-work everything-else header" "$out" "── everything else · 3 ──"
 assert_not_contains "render-work: no tool words in the headings" "$out" "── NOW"
@@ -102,7 +102,7 @@ printf '[{"id":"fab-c","title":"Done","status":"closed","created_at":"%s","close
 full="$("$REPO/bin/wb-ui" render-work "$T/srch" 1)"
 assert_eq "render-work: the 30-day flow rides on the header line" \
   "$(printf '%s\n' "$full" | sed -n 1p | cut -f1,5)" $'hdr\t7 open tasks · last 30 days: 1 added, 1 done'
-assert_eq "render-work: picks P0 first, then P1" "$(printf '%s\n' "$full" | sed -n 4,6p | cut -f2 | tr '\n' ' ')" "fab-3 fab-5 fab-1 "
+assert_eq "render-work: picks P0 first, then P1" "$(printf '%s\n' "$full" | sed -n 5,7p | cut -f2 | tr '\n' ' ')" "fab-3 fab-5 fab-1 "
 assert_contains "epic column: a long parent is cut to 20 with …" "$(row "$full" fab-2)" $'\e[2mFabric sourcing for…\e[0m'
 rows() { printf '%s\n' "$1" | cut -f1,2 | tr '\t\n' ': '; }
 out="$("$REPO/bin/wb-ui" filter-work "$T/srch" 1 'fabric PO')"
@@ -209,7 +209,7 @@ EOF3
 printf 'Ice\t-\t%s\ttrue\t1\tx\tice\t-\t-\t0\n' "$T/ice" > "$T/iceui/spaces.tsv"
 out="$("$REPO/bin/wb-ui" render-work "$T/iceui" 1)"
 assert_eq "render-work: this week, up next, everything else, someday last" "$(rows "$out")" \
-  "hdr: new:- sep: open:ice-2 sep: open:ice-4 sep: claimed:ice-3 sep: open:ice-1 "
+  "hdr: new:- groom:- sep: open:ice-2 sep: open:ice-4 sep: claimed:ice-3 sep: open:ice-1 "
 assert_eq "render-work: the section headings in plain words" "$(printf '%s\n' "$out" | awk -F'\t' '$1=="sep" {print $4}' | tr '\n' '|')" \
   "── this week · 1 ──|── up next · 1 ──|── everything else · 1 ──|── someday · 1 ──|"
 assert_contains "render-work: an idle claim says how long, dim" "$(row "$out" ice-3)" $'Forgotten tab  \e[2muntouched 23d\e[0m'
@@ -227,8 +227,8 @@ EOF4
 printf 'Att\t-\t%s\ttrue\t1\tx\tatt\t-\t-\t0\n' "$T/att" > "$T/attui/spaces.tsv"
 out="$("$REPO/bin/wb-ui" render-work "$T/attui" 1)"
 assert_eq "render-work: every flagged bead under to decide, first" \
-  "$(rows "$out")" "hdr: new:- sep: open:att-3 open:att-6 open:att-1 open:att-4 open:att-7 open:att-2 open:att-5 sep: open:att-9 "
-assert_contains "render-work: the decide heading" "$(printf '%s\n' "$out" | sed -n 3p)" "── to decide · 7 ──"
+  "$(rows "$out")" "hdr: new:- groom:- sep: open:att-3 open:att-6 open:att-1 open:att-4 open:att-7 open:att-2 open:att-5 sep: open:att-9 "
+assert_contains "render-work: the decide heading" "$(printf '%s\n' "$out" | sed -n 4p)" "── to decide · 7 ──"
 assert_eq "render-work: a flagged row is ! with what to decide, dim" "$(row "$out" att-1)" $'! P2  Flagged 1  \e[2mdue Nov 2 · money\e[0m'
 assert_eq "render-work: no flagged bead twice" "$(printf '%s\n' "$out" | cut -f2 | grep -v '^-\{0,1\}$' | sort | uniq -d)" ""
 assert_eq "search: the word attention finds every flagged bead" \
@@ -236,7 +236,7 @@ assert_eq "search: the word attention finds every flagged bead" \
 assert_eq "search: the reason is searched too" "$("$REPO/bin/wb-ui" filter-work "$T/attui" 1 'money' | grep -c $'^open')" "1"
 
 # fallback menu: Acme, then the first bead (item 2; item 1 is ✦ something new)
-out="$(printf '1\n2\n' | WB_NO_FZF=1 L)"
+out="$(printf '1\n3\n' | WB_NO_FZF=1 L)"
 assert_contains "menu screen 1 shows counts" "$(plain "$out")" "1) Acme — — 2 1 1"
 assert_contains "menu: fzf hint shown" "$out" "brew install fzf"
 assert_eq "menu: bead goes through new-session" "$(tail -1 "$T/ns.log")" "acme-a2 --space acme --no-launch"
@@ -348,6 +348,36 @@ assert_contains "work header: ... the marks" "$out" "○ to do"
 assert_not_contains "work header: no plan, no goal" "$(hdr Nope)" "goal"
 out="$(printf '1\nq\n' | WB_NO_FZF=1 L)"
 assert_contains "menu: the goal comes before the list" "${out%%something new*}" "goal: every order ships on time."
+cp "$T/goals.keep" "$T/plans/Acme/goals.md"
+
+# groom now: a run started from the work screen, for a space with a current plan
+cp "$T/plans/Acme/goals.md" "$T/goals.keep"
+gnow() { "$REPO/bin/wb-ui" "${1:-render-work}" "$T/start" 1 "${@:2}" | grep '^groom'; }
+assert_eq "groom now: not on a stale plan, which applies nothing" "$(gnow)" ""
+printf 'date: %s\n' "$(date +%Y-%m-%d)" > "$T/plans/Acme/goals.md"
+assert_eq "groom now: a row for a current plan" "$(gnow)" "groom	-	-		✦ groom now: check every task against your goals"
+assert_eq "groom now: after the review row" "$("$REPO/bin/wb-ui" render-work "$T/start" 1 | sed -n 3,4p | cut -f1 | tr '\n' ' ')" "review groom "
+assert_eq "groom now: not while searching" "$(gnow filter-work wave)" ""
+mv "$T/plans/Acme/protected.md" "$T/prot.keep"; assert_eq "groom now: not on a plan with no protected.md" "$(gnow)" ""; mv "$T/prot.keep" "$T/plans/Acme/protected.md"
+cat > "$T/groom-ok" <<'EOF'
+#!/bin/sh
+echo "$*" >> "$GN_LOG"; mkdir -p "$GN_RUN"; echo "$2: $GN_RUN"; echo "applied 2 bead(s)"
+EOF
+printf '#!/bin/sh\necho "$*" >> "$GN_LOG"; echo "wb-groom: Acme: a grooming run is in progress" >&2; exit 9\n' > "$T/groom-busy"
+chmod +x "$T/groom-ok" "$T/groom-busy"; export GN_LOG="$T/gn.log" GN_RUN="$T/groom-now-run"; : > "$GN_LOG"
+out="$(printf '1\n3\n\n' | WB_NO_FZF=1 WORKBENCH_DRY_RUN= WB_GROOM="$T/groom-ok" L)"
+assert_eq "groom now: runs grooming on the space" "$(cat "$GN_LOG")" "run Acme"
+assert_contains "groom now: says how long" "$out" "2 to 5 minutes"
+assert_contains "groom now: then opens the review" "$out" "FAKE-CLAUDE"
+assert_contains "groom now: ... of that run" "$out" "The run is $T/groom-now-run."
+: > "$GN_LOG"; out="$(printf '1\n3\nq\nq\n' | WB_NO_FZF=1 WORKBENCH_DRY_RUN= WB_GROOM="$T/groom-ok" L)"
+assert_eq "groom now: q starts nothing" "$(cat "$GN_LOG")" ""
+assert_eq "groom now: ... and the work screen comes back" "$(printf '%s\n' "$out" | grep -c '✦ groom now')" "2"
+out="$(printf '1\n3\n\n\nq\n' | WB_NO_FZF=1 WORKBENCH_DRY_RUN= WB_GROOM="$T/groom-busy" L)"
+assert_contains "groom now: a run that can't start says why" "$out" "a grooming run is in progress"
+assert_not_contains "groom now: ... opens no review" "$out" "FAKE-CLAUDE"
+assert_eq "groom now: ... and the work screen comes back" "$(printf '%s\n' "$out" | grep -c '✦ groom now')" "2"
+assert_contains "groom now: a dry run only says so" "$(printf '1\n3\n\n' | WB_NO_FZF=1 WB_GROOM="$T/groom-ok" L)" "DRY-RUN: wb-groom run Acme"
 cp "$T/goals.keep" "$T/plans/Acme/goals.md"
 
 # choosing them in the menu: Claude starts in the space with the prompt, run and plan filled in

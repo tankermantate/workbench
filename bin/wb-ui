@@ -20,7 +20,8 @@ spaces.tsv (wb-spaces output).
                                always the hdr row (fzf's --header-lines=1): open tasks
                                and the 30-day flow. Review and strategy
                                rows (wb-groom status; ✦ start a plan for a beads space never
-                               groomed) follow ✦ something new; then to decide (every
+                               groomed, ✦ groom now for one with a current plan) follow
+                               ✦ something new; then to decide (every
                                flagged bead, with what to decide), start here (wb-backlog's
                                picks), this week, up next, everything else, someday, each
                                bead once. A row is its priority, its title, its epic dim, then
@@ -36,6 +37,7 @@ spaces.tsv (wb-spaces output).
                                a word, "fix") the beads with the word. fzf runs it on each
                                keystroke, so it never calls bd
 """
+import datetime
 import json
 import os
 import re
@@ -58,7 +60,8 @@ STATUS_TIMEOUT = float(os.environ.get("WB_STATUS_TIMEOUT") or 3)
 DAYS = {"Mon": "Monday", "Tue": "Tuesday", "Wed": "Wednesday", "Thu": "Thursday", "Fri": "Friday",
         "Sat": "Saturday", "Sun": "Sunday"}
 sys.path.insert(0, os.path.join(os.path.dirname(ME), "..", "lib"))
-import wb_search  # noqa: E402  (lives in lib/, found through ME)
+import wb_groom  # noqa: E402  (lives in lib/, found through ME)
+import wb_search  # noqa: E402
 import wb_publish  # noqa: E402
 FIELDS = ("label", "group", "root", "beads", "worktrees", "session_cmd",
           "space_key", "claude_config", "protocol", "safe")
@@ -283,9 +286,14 @@ def ritual_lines(label):
     return out
 
 
+def today():
+    return datetime.date.fromisoformat(os.environ["WB_TODAY"]) if os.environ.get("WB_TODAY") else datetime.date.today()
+
+
 def ritual_rows(label, beads=True):
-    """Screen 2's rows for the review and strategy sessions, when grooming has news, and the
-    first-plan row for a space never groomed when BEADS (its store read: grooming needs one)."""
+    """Screen 2's rows for the review and strategy sessions, when grooming has news, and, when
+    BEADS (its store read: grooming needs one), the first-plan row for a space never groomed or
+    the groom-now row for one with a current plan."""
     plan = os.path.join(os.environ.get("WB_PLANS_DIR") or os.path.expanduser("~/.config/workbench/plans"), label)
     rows = []
     for f in ritual_status(label):
@@ -297,7 +305,15 @@ def ritual_rows(label, beads=True):
                 rows.append(f"strategy\t-\t{plan}\t\t✦ start a plan")
         elif f[0] == "strategy":
             rows.append(f"strategy\t-\t{plan}\t\t✦ strategy session")
-    return sorted(rows, key=lambda r: not r.startswith("review"))
+    rows.sort(key=lambda r: not r.startswith("review"))
+    try:
+        # a missing or stale plan applies nothing: there the strategy row is the way in
+        current = wb_groom.plan_state(wb_groom.read_plan(plan), today()) in ("ok", "due")
+    except (OSError, ValueError):
+        current = False
+    if beads and current:
+        rows.append("groom\t-\t-\t\t✦ groom now: check every task against your goals")
+    return rows
 
 
 def fill_counts(tmp):
