@@ -82,37 +82,46 @@ you are working before deciding what to do in it.
 
 ```
  Acme ›
+   goal: every order ships by its promised date, and nobody has to ask.
+   goals set Mon 2 Nov · groomed Sat 14 Nov · next grooming Sat 21 Nov
    type to search titles and descriptions · enter: start a session · ctrl-r: re-read · esc: plain shell
    ○ to do · ◐ in progress · ⊘ blocked · ! to decide
          412 open tasks · last 30 days: 244 added, 170 done
          ✦ something new
  ── to decide · 1 ──
-         ! Sign off the 2027 store terms                       Store terms           draft is ready for your approval
+         ! P1  Sign off the 2027 store terms                       Store terms           draft is ready for your approval
  ── start here ──
-         ◐ Reconcile the mill's July statement                 Bookkeeping           in progress
-         ○ Supplier invoices arrive without a purchase order…  Getting paid          this week · shape first
-         ○ Customer portal must show the promised delivery…    Customer portal       up next · unblocks 2
+         ◐ P2  Reconcile the mill's July statement                 Bookkeeping           in progress
+         ○ P1  Supplier invoices arrive without a purchase order…  Getting paid          this week · shape first
+         ○ P1  Customer portal must show the promised delivery…    Customer portal       up next · unblocks 2
  ── this week · 6 ──
-         ○ Close November's books                              Bookkeeping           urgent
+         ○ P0  Close November's books                              Bookkeeping
  ── up next · 15 ──
-         ⊘ Turn on refund webhooks                             Getting paid          waits on Deploy the API
+         ⊘ P2  Turn on refund webhooks                             Getting paid          waits on Deploy the API
  ── everything else · 310 ──
-         ◐ Import supplier refs                                                      untouched 23d
+         ◐ P2  Import supplier refs                                                      untouched 23d
          …
  ── someday · 80 ──
-         ○ OCR the paper invoices
+         ○ P4  OCR the paper invoices
 ```
 
 - **Plain words, titles first** (changed 2026-12-05, wb-4j1.2; canvas frame "A space's work"): the
   sections read *to decide*, *start here*, *this week* (`wave:1`), *up next* (`wave:2`),
   *everything else* and *someday* (`icebox`), each with its count. A row is its mark, its title
   (cut to 50 with `…` where epics need a column after it), its epic, dim, then its tags, dim: no
-  short id (the preview leads with it, and a search shows it) and no `P<n>`; priority is the
-  order, except P0, which says `urgent`. **Each bead shows once:** the flagged and the picks are
+  short id (the preview leads with it, and a search shows it). **Each bead shows once:** the flagged and the picks are
   left out of the sections after them. The open count and the 30-day flow are the list's first
   line, which fzf holds as its header (`--header-lines=1`, re-read on every reload); the keys and
   the marks' legend are fzf's `--header`, not a footer, which older fzf rejects. The numbered menu
   shows the same lines.
+- **Rank and goal** (added 2026-12-22, wb-kvx.37): each row's `P<n>` comes before its title, P0 in
+  bold. From wb-4j1.2 until then priority showed only through the order, with P0 tagged `urgent`:
+  in a space with no waves that left no rank to read, and the tag sat at the row's end, which a
+  half-width pane cuts off. Above the keys, `wb-groom goal <space>` gives the month's goal
+  (goals.md's `Done when` paragraph, else each goal's name; at most three lines) and one line of
+  dates: goals set, last finished grooming, next one when the schedule is installed. A plan that is
+  missing, undated or unreadable adds nothing. It is in fzf's `--header`, read once when the screen
+  opens, so ctrl-r doesn't re-read it; the numbered menu prints it before the list.
 - **Each row names its epic** (added 2026-10-22; after the title since 2026-12-05): a dim column
   of fixed width (20) holds the bead's direct parent's title, a leading "EPIC:" dropped and a long
   one cut with `…`. Urgency stays the order; the column is so the most urgent work in one epic can
@@ -163,7 +172,7 @@ you are working before deciding what to do in it.
   claim touched in the last 7 days (finish what's in hand), then NOW, NEXT, the rest; priority; a
   done line (acceptance criteria, or a line starting "Done when"); then how many beads it would
   unblock. Each pick ends with why, dim, in the screen's words (`in progress`, `this week`, `up
-  next`; no priority); one without a done line says `shape first`. The picks are not listed again
+  next`; the row already leads with its priority); one without a done line says `shape first`. The picks are not listed again
   in their own sections (since 2026-12-05), and aren't shown while searching. Fixed rules, so the same
   backlog always gives the same picks.
   Beads labelled `attention` (planning rituals) come first, under their own `to decide · N`

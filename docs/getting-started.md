@@ -173,7 +173,11 @@ backlog first:
   what to decide;
 - in a longer backlog, "start here": the top three ready beads and why each was picked;
 - then "this week" (NOW), "up next" (NEXT), everything else, and "someday" (the icebox), highest
-  priority first. Each bead shows once, by its title; its id is in the pane on the right.
+  priority first. Each bead shows once, by its priority (P0 to P4) and title; its id is in the
+  pane on the right.
+
+Above the list is what it all serves: the month's goal from your plan, when you set it, and the
+last and next grooming.
 
 On the right, the bead under the cursor: its description and what done looks like. Here is a
 made-up space, Acme, after grooming:

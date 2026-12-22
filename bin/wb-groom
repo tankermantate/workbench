@@ -53,6 +53,12 @@
       "ID changed since the run; not undone". A restore undone.jsonl can't record is reported
       ("ID: restored, but not recorded in undone.jsonl") and exits 8.
 
+  wb-groom goal LABEL [WIDTH]
+      The work screen's header lines for the space LABEL: the month's goal from goals.md (its "Done
+      when", else each goal's name), at most three lines of WIDTH (default 70), then when the goals
+      were set, the last grooming that finished, and the next one when the schedule is installed.
+      Nothing, exit 0, for a plan that is missing, never dated or unreadable.
+
   wb-groom status LABEL
       What the launcher offers for the space LABEL, as TSV lines (none when there is nothing):
         missed, <YYYY-MM-DD>                            the Saturday run left no run dir: the
@@ -101,6 +107,7 @@ import secrets
 import shutil
 import subprocess
 import sys
+import textwrap
 
 sys.path.insert(0, os.path.join(os.path.dirname(os.path.realpath(__file__)), "..", "lib"))
 import wb_groom  # noqa: E402  (lives in lib/; realpath, since install.sh links bin/ elsewhere)
@@ -647,6 +654,7 @@ def cmd_run(target):
 
 RUN_ID_RE = re.compile(r"^(\d{8})-\d{4}(-\d{2})?$")
 WEEKDAYS = ("Mon", "Tue", "Wed", "Thu", "Fri", "Sat", "Sun")  # not strftime: it follows the locale
+MONTHS = ("Jan", "Feb", "Mar", "Apr", "May", "Jun", "Jul", "Aug", "Sep", "Oct", "Nov", "Dec")
 
 
 def all_runs(label):
@@ -723,6 +731,37 @@ def cmd_status(label):
     return 0
 
 
+def short_day(d):
+    return f"{WEEKDAYS[d.weekday()]} {d.day} {MONTHS[d.month - 1]}"
+
+
+def cmd_goal(label, width):
+    """The work screen's header lines: the goal, then when it was set and grooming's last and next."""
+    if "/" in label or label.startswith("."):
+        return 0
+    try:
+        plan_dir = os.path.join(plans_dir(), label)
+        plan, goal, day = wb_groom.read_plan(plan_dir), wb_groom.goal_text(plan_dir), today()
+        if plan is None or plan.goals_date is None or goal is None:
+            return 0  # an undated plan is the template: its goals are an example, not the user's
+        head, text = goal
+        for line in textwrap.wrap(f"{head}: {text}", max(width, 30), subsequent_indent=" " * (len(head) + 2),
+                                  max_lines=3, placeholder=" …"):
+            print(line)
+        said = [f"goals set {short_day(plan.goals_date)}"]
+        done = [r for r in all_runs(label) if os.path.exists(os.path.join(r, "decisions.json"))]
+        last = (datetime.datetime.strptime(RUN_ID_RE.match(os.path.basename(done[-1])).group(1), "%Y%m%d").date()
+                if done else None)
+        said.append(f"groomed {short_day(last)}" if last else "not groomed yet")
+        if scheduled():
+            sat = day + datetime.timedelta(days=(5 - day.weekday()) % 7)
+            said.append(f"next grooming {short_day(sat + datetime.timedelta(days=7) if sat == last else sat)}")
+        print(" · ".join(said))
+    except Exception:  # noqa: BLE001  (a header line: never fail the screen)
+        pass
+    return 0
+
+
 def cmd_reviewed(run_dir):
     if not os.path.isdir(run_dir):
         print(f"wb-groom: no run directory {run_dir}", file=sys.stderr)
@@ -791,6 +830,8 @@ def main(argv):
             return cmd_run(rest[0])
     elif cmd == "status" and len(rest) == 1:
         return cmd_status(rest[0])
+    elif cmd == "goal" and (len(rest) == 1 or len(rest) == 2 and rest[1].isdigit()):
+        return cmd_goal(rest[0], int(rest[1]) if len(rest) == 2 else 70)
     elif cmd == "reviewed" and len(rest) == 1:
         return cmd_reviewed(rest[0])
     elif cmd == "strategy" and len(rest) == 1:

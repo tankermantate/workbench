@@ -46,10 +46,10 @@ assert_contains "render-work claimed row keeps its worktree" "$out" "claimed	acm
 # title first, then the epic: the direct parent's title, "Epic:" dropped, dim, fixed width; no short id
 row() { printf '%s\n' "$1" | awk -F'\t' -v id="$2" '$2==id {r=$5} END {print r}'; }
 assert_eq "row: the title, then its epic, dim" "$(row "$out" acme-a1)" \
-  $'○ Low wave-1           \e[2mtidy the shop       \e[0m  \e[2mthis week · shape first\e[0m'
-assert_eq "row: no parent, a blank epic column; P0 says urgent" "$(row "$out" acme-b1)" \
-  $'○ Wave-2 urgent                              urgent  \e[2mup next · shape first\e[0m'
-assert_eq "row: no short id and no P<n>" "$(row "$out" acme-c2 | grep -cE 'c2|P[0-9]')" "0"
+  $'○ P2  Low wave-1           \e[2mtidy the shop       \e[0m  \e[2mthis week · shape first\e[0m'
+assert_eq "row: no parent, a blank epic column; P0 stands out in bold" "$(row "$out" acme-b1)" \
+  $'○ \e[1mP0\e[0m  Wave-2 urgent                              \e[2mup next · shape first\e[0m'
+assert_eq "row: the priority leads the title; no short id" "$(row "$out" acme-c2 | grep -c '^◐ P3  Claimed elsewhere') $(row "$out" acme-c2 | grep -c 'c2')" "1 0"
 # a past-due deferral ends its row with the date, dim
 mkstore "$T/dfr"; mkdir -p "$T/dfrs"
 cat > "$T/dfr/.beads/fake.json" <<'EOF'
@@ -59,7 +59,7 @@ EOF
 printf 'Dfr\t-\t%s\ttrue\t1\tx\tdfr\t-\t-\t0\n' "$T/dfr" > "$T/dfrs/spaces.tsv"
 dout="$("$REPO/bin/wb-ui" render-work "$T/dfrs" 1)"
 assert_eq "render-work: a past-due deferral is an open row tagged with its date, dim" "$(row "$dout" dfr-1)" \
-  $'○ Back again  \e[2mdeferred until 2020-01-01\e[0m'
+  $'○ P2  Back again  \e[2mdeferred until 2020-01-01\e[0m'
 assert_not_contains "render-work: a future deferral is not listed" "$dout" "dfr-2"
 # a blocked bead: its own mark, and the row ends with what it waits on, dim
 mkstore "$T/blk"; mkdir -p "$T/blks"
@@ -71,11 +71,11 @@ EOF
 printf 'Blk\t-\t%s\ttrue\t1\tx\tblk\t-\t-\t0\n' "$T/blk" > "$T/blks/spaces.tsv"
 bout="$("$REPO/bin/wb-ui" render-work "$T/blks" 1)"
 assert_eq "render-work: a blocked bead is ⊘, ending with the title it waits on, dim" "$(row "$bout" blk-2)" \
-  $'⊘ Guide  \e[2mwaits on Setup\e[0m'
+  $'⊘ P2  Guide  \e[2mwaits on Setup\e[0m'
 assert_eq "render-work: a blocked claim stays a claimed ◐ row; several blockers are counted" \
   "$(printf '%s\n' "$bout" | awk -F'\t' '$2=="blk-3" {print $1}') $(row "$bout" blk-3)" \
-  $'claimed ◐ Claimed guide  \e[2mwaits on 2 tasks\e[0m'
-assert_eq "render-work: a ready bead has no tag" "$(row "$bout" blk-1)" "○ Setup"
+  $'claimed ◐ P2  Claimed guide  \e[2mwaits on 2 tasks\e[0m'
+assert_eq "render-work: a ready bead has no tag" "$(row "$bout" blk-1)" "○ P1  Setup"
 out="$("$REPO/bin/wb-ui" filter-work "$T/start" 1 'tidy')"
 assert_eq "search: the parent's title is searched" "$(printf '%s\n' "$out" | cut -f1,2 | tr '\t\n' ': ')" \
   "hdr: new:- msg: open:acme-e1 open:acme-a2 open:acme-a1 "
@@ -123,7 +123,7 @@ out="$("$REPO/bin/wb-ui" filter-work "$T/srch" 1 'mill')"
 assert_eq "filter-work: descriptions are searched; title matches come first" "$(rows "$out")" "hdr: new:- msg: open:fab-6 open:fab-2 "
 out="$("$REPO/bin/wb-ui" filter-work "$T/srch" 1 '7')"
 assert_eq "filter-work: a bead's short id is still searched" "$(rows "$out")" "hdr: new:- msg: open:fab-7 "
-assert_eq "filter-work: a match on the id shows the id, highlighted" "$(row "$out" fab-7)" $'○ \e[2m\e[1;33m7\e[0m\e[2m\e[0m  Update the policy page'
+assert_eq "filter-work: a match on the id shows the id, highlighted" "$(row "$out" fab-7)" $'○ \e[2m\e[1;33m7\e[0m\e[2m\e[0m  P2  Update the policy page'
 # a typed bead id (wb-next prints full ids) is that one bead, not its words: "fab-2" is
 # fab, 2: words every bead's id or title shares
 for q in fab-2 FAB-2 ' fab-2 '; do
@@ -134,7 +134,7 @@ assert_contains "filter-work: an id, a plain count" "$out" $'\t1 match\t'
 # a bare short id ("2") is a word too: that bead first, then any with a lone 2 (none here)
 assert_eq "filter-work: the short id '2' leads with its bead" \
   "$("$REPO/bin/wb-ui" filter-work "$T/srch" 1 '2' | cut -f1,2 | tr '\t\n' ': ')" "hdr: new:- msg: open:fab-2 "
-assert_contains "filter-work: an id's row shows it highlighted" "$(row "$out" fab-2)" $'○ \e[2m\e[1;33m2\e[0m\e[2m\e[0m  Fabric order'
+assert_contains "filter-work: an id's row shows it highlighted" "$(row "$out" fab-2)" $'○ \e[2m\e[1;33m2\e[0m\e[2m\e[0m  P2  Fabric order'
 assert_eq "filter-work: an id that's no live bead is searched as words" \
   "$("$REPO/bin/wb-ui" filter-work "$T/srch" 1 'fab-9' | cut -f1,2 | grep -c '^open')" "3"
 # a short id that is also a word ("fix") is that bead first, then the beads the word is in
@@ -165,7 +165,7 @@ out="$("$REPO/bin/wb-ui" filter-work "$T/wrdui" 1 'fix.1')"
 assert_eq "filter-work: an id with a '.' is just that bead" "$(rows "$out")" "hdr: new:- msg: open:x-fix.1 "
 # while searching every row shows its short id, padded so the titles line up; dim, unmatched
 out="$("$REPO/bin/wb-ui" filter-work "$T/srch" 1 'fabric')"
-assert_contains "filter-work: a word search shows each row's short id" "$(row "$out" fab-1)" $'○ \e[2m1\e[0m  \e[1;33mFabric\e[0m swatches'
+assert_contains "filter-work: a word search shows each row's short id" "$(row "$out" fab-1)" $'○ \e[2m1\e[0m  P1  \e[1;33mFabric\e[0m swatches'
 assert_not_contains "render-work: no search, no ids" "$(row "$full" fab-1)" $'\e[2m1\e[0m'
 assert_contains "filter-work: nothing found says so" "$("$REPO/bin/wb-ui" filter-work "$T/srch" 1 'zebra')" "no tasks match"
 out="$("$REPO/bin/wb-ui" filter-work "$T/srch" 1 'fabric')"
@@ -189,7 +189,7 @@ dot="$("$REPO/bin/wb-ui" render-work "$T/dotui" 1)"
 cols="$(printf '%s\n' "$dot" | grep -E '^open' | cut -f5 | sed $'s/\e\\[[0-9;]*m//g; s/…/./g' | awk '{print index($0, "The epic")}' | sort -u | wc -l | tr -d ' ')"
 assert_eq "epic column: lines up whatever the title's length" "$cols" "1"
 assert_contains "title column: a long title is cut with …" "$(row "$dot" dot-9)" "…"
-assert_eq "render-work: no colour but dim" "$(printf '%s\n' "$full" | sed $'s/\e\\[2m//g; s/\e\\[0m//g' | grep -c $'\e')" "0"
+assert_eq "render-work: no colour but dim, and P0 in bold" "$(printf '%s\n' "$full" | sed $'s/\e\\[1mP0//g; s/\e\\[2m//g; s/\e\\[0m//g' | grep -c $'\e')" "0"
 out="$("$REPO/bin/wb-ui" filter-work "$T/start" 1 'wave')"
 assert_eq "filter-work: section headers give way to the count while searching" "$(rows "$out")" \
   "hdr: new:- msg: open:acme-a2 open:acme-a1 open:acme-b1 "
@@ -229,7 +229,7 @@ out="$("$REPO/bin/wb-ui" render-work "$T/attui" 1)"
 assert_eq "render-work: every flagged bead under to decide, first" \
   "$(rows "$out")" "hdr: new:- sep: open:att-3 open:att-6 open:att-1 open:att-4 open:att-7 open:att-2 open:att-5 sep: open:att-9 "
 assert_contains "render-work: the decide heading" "$(printf '%s\n' "$out" | sed -n 3p)" "── to decide · 7 ──"
-assert_eq "render-work: a flagged row is ! with what to decide, dim" "$(row "$out" att-1)" $'! Flagged 1  \e[2mdue Nov 2 · money\e[0m'
+assert_eq "render-work: a flagged row is ! with what to decide, dim" "$(row "$out" att-1)" $'! P2  Flagged 1  \e[2mdue Nov 2 · money\e[0m'
 assert_eq "render-work: no flagged bead twice" "$(printf '%s\n' "$out" | cut -f2 | grep -v '^-\{0,1\}$' | sort | uniq -d)" ""
 assert_eq "search: the word attention finds every flagged bead" \
   "$("$REPO/bin/wb-ui" filter-work "$T/attui" 1 'attention' | grep -c $'^open')" "7"
@@ -333,6 +333,22 @@ if (( SECONDS - s0 < 20 )); then ok "... within a short timeout"; else bad "hung
 printf '#!/bin/sh\nexit 3\n' > "$T/ui2/bin/wb-groom"
 rm -rf "$T/start/counts"; "$T/ui2/bin/wb-ui" fill-counts "$T/start"
 assert_eq "a failing wb-groom status adds nothing" "$(cat "$T/start/counts/1.rituals")" ""
+
+# the month's goal and the grooming dates stay above the list: in fzf's header, and before the
+# numbered menu; a space with no goals written has neither
+cp "$T/plans/Acme/goals.md" "$T/goals.keep"; : > "$T/groom/Acme/20261017-0600/decisions.json"
+printf 'date: 2026-12-01\n\n## Goals this month\nDone when: every order ships on time.\n' > "$T/plans/Acme/goals.md"
+hdr() { (cd "$T/start" && zsh -f -c "source '$REPO/shell/workbench.zsh'; tmp='$T/start'; s=($1 - '$T/acme'); COLUMNS=140; _wb_work_header") 2>&1; }
+out="$(hdr Acme)"
+assert_contains "work header: the goal" "$out" "goal: every order ships on time."
+assert_contains "work header: ... when it was set and groomed" "$out" "goals set Tue 1 Dec · groomed Sat 17 Oct"
+assert_eq "work header: ... each on its own line, the keys after" "$(printf '%s\n' "$out" | sed -n 3p | cut -c1-14)" "type to search"
+assert_contains "work header: the keys and the marks stay" "$out" "ctrl-r: re-read"
+assert_contains "work header: ... the marks" "$out" "○ to do"
+assert_not_contains "work header: no plan, no goal" "$(hdr Nope)" "goal"
+out="$(printf '1\nq\n' | WB_NO_FZF=1 L)"
+assert_contains "menu: the goal comes before the list" "${out%%something new*}" "goal: every order ships on time."
+cp "$T/goals.keep" "$T/plans/Acme/goals.md"
 
 # choosing them in the menu: Claude starts in the space with the prompt, run and plan filled in
 FIRST_REVIEW="$(head -1 "$REPO/prompts/review.txt" | sed 's/{space}/Acme/; s/{run}.*//')"

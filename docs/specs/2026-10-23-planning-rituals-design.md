@@ -310,6 +310,11 @@ process notes, what's been reversed in review (where grooming's judgement was of
 calendar ahead. With the user it rewrites `goals.md`, `protected.md` and `calendar.md` (drafting
 them from the inferred goals the first time). The date in `goals.md` resets the "strategy due" clock.
 
+The session ends by putting the plan on the beads (added 2026-12-22, wb-kvx.37): on the user's yes
+Claude labels the agreed NOW and NEXT beads `wave:1` and `wave:2`, each with a note saying why, and
+takes those labels off the rest. Until then a new plan reached the work screen only at the next
+Saturday's grooming, so the day it was set the screen still showed the old order, or none.
+
 ## Goals, non-goals, anti-goals
 
 - **Goals:** a backlog whose NOW is right every Monday; nothing dated is missed; good buried ideas

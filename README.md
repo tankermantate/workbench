@@ -155,8 +155,11 @@ changes or isn't on a branch. `wb-update --version` prints the installed version
   next*; `icebox` puts it in a last section, *someday*, and out of the open count, whatever its
   wave. A claimed bead untouched for over 7 days shows `untouched 23d`, so a forgotten session
   stands out.
-- **Rows:** each row is a bead's title, then its epic, dim; the id and the rest are in the detail
-  pane. Priority shows only through the order, except P0, which says `urgent`.
+- **The goal, above the list:** in a space with a plan, the month's goal from its `goals.md` (the
+  `Done when:` line, else each goal's name), then when the goals were set, the last grooming and
+  the next one. `wb-groom goal <space>` prints the same.
+- **Rows:** each row is a bead's priority (`P0` most urgent, in bold, to `P4`), its title, then its
+  epic, dim; the id and the rest are in the detail pane.
 - **Blocked beads:** a bead with an open blocker (`bd dep add`, or `add_dependency` from Claude)
   is marked `⊘` (a claimed one keeps `◐`) and ends with what it waits on (`waits on Setup`, or
   `waits on 2 tasks`). Its detail pane lists each open blocker under `blocked by:`, and the beads

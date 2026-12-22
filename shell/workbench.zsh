@@ -380,6 +380,20 @@ _wb_first_header() {
   print -r -- "$(_wb_header $1)"${note:+$'\n'$note}
 }
 
+# The month's goal and the grooming dates for the space in $s, wrapped to $1 columns; nothing
+# without a plan. Bounded by nothing slow: it reads files, never bd.
+_wb_goal() { $WORKBENCH_HOME/bin/wb-groom goal $s[1] $1 2>/dev/null }
+
+# The work screen's header: the goal first, since it is what the list below serves, then the
+# keys and the marks. The list has the left half of the window; fzf cuts a header line that is wider.
+_wb_work_header() {
+  local goal cols=${COLUMNS:-0}
+  (( cols > 0 )) || cols=140
+  goal=$(_wb_goal $(( cols / 2 - 6 )))
+  [[ -z $goal ]] || print -r -- $goal
+  print -r -- $'type to search titles and descriptions · enter: start a session · ctrl-r: re-read · esc: plain shell\n○ to do · ◐ in progress · ⊘ blocked · ! to decide'
+}
+
 # Screen 1. Prints the chosen space's index; returns 1 to leave.
 _wb_screen_spaces() {
   local ui=$WORKBENCH_HOME/bin/wb-ui line rc
@@ -416,7 +430,7 @@ _wb_screen_work() {
   if [[ -n ${WB_TEST_PICK_WORK-} ]] || _wb_use_fzf; then
     line=$("$ui" render-work $tmp $i | _wb_fzf "${WB_TEST_PICK_WORK-}" \
       --delimiter=$'\t' --with-nth=4,5 --disabled --ansi --no-sort --layout=reverse --header-lines=1 \
-      --prompt="$s[1] › " --header=$'type to search titles and descriptions · enter: start a session · ctrl-r: re-read · esc: plain shell\n○ to do · ◐ in progress · ⊘ blocked · ! to decide' \
+      --prompt="$s[1] › " --header="$(_wb_work_header)" \
       --preview="${(q)WORKBENCH_HOME}/bin/wb-backlog preview ${(q)tmp}/snapshot.json {2} {q}" \
       --preview-window=right,50%,wrap \
       --bind "change:reload(${(q)ui} filter-work ${(q)tmp} $i {q})" \
@@ -424,6 +438,7 @@ _wb_screen_work() {
   else
     while true; do
       "$ui" render-work $tmp $i > $tmp/work.menu
+      _wb_goal 90 >&2
       line=$(_wb_menu $tmp/work.menu "Work?" 4); rc=$?
       (( rc == 2 )) && continue
       (( rc == 0 )) || return 1

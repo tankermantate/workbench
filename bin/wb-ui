@@ -23,8 +23,9 @@ spaces.tsv (wb-spaces output).
                                groomed) follow ✦ something new; then to decide (every
                                flagged bead, with what to decide), start here (wb-backlog's
                                picks), this week, up next, everything else, someday, each
-                               bead once. A row is its title, its epic dim, then tags; the
-                               id is in the preview (and, while searching, leads the row). Reads bd and keeps what it read in
+                               bead once. A row is its priority, its title, its epic dim, then
+                               tags; the id is in the preview (and, while searching, leads
+                               the row). Reads bd and keeps what it read in
                                TMP/work.<INDEX>.json
   wb-ui filter-work TMP INDEX QUERY
                                the same lines from that copy, narrowed to beads
@@ -519,7 +520,7 @@ def print_matches(tmp, rows, query, pats, layout):
 
 EPIC_W, TITLE_W, DIM = 20, 50, "\033[2m"
 SECTIONS = {"NOW": "this week", "NEXT": "up next", "-": "everything else", "ICEBOX": "someday"}
-# a pick's reasons (wb-backlog picks()) in the screen's words; priorities show only through order
+# a pick's reasons (wb-backlog picks()) in the screen's words, less its priority: the row leads with that
 PICK_WORDS = {"resume": "in progress", "NOW": "this week", "NEXT": "up next"}
 
 
@@ -569,6 +570,8 @@ def print_row(r, pats, layout, why=None, mark=None, id_pats=None):
     bid, short, smark, prio, _sect, title, _parent, wt, ptitle, idle, _pick, _attn, until, waits = r
     kind = "claimed" if smark == "◐" else "open"
     lead = id_cell(short, pats if id_pats is None else id_pats, layout["idw"]) if layout.get("idw") else ""
+    # before the title, not in the tags: a narrow pane cuts a row's end, and rank must survive that
+    lead += (f"\033[1m{prio}{wb_search.END}" if prio == "P0" else prio) + "  "
     text = title
     if layout["titlew"]:  # cut and padded outside the highlight, so columns stay aligned
         text = cut(title, layout["titlew"])
@@ -576,7 +579,7 @@ def print_row(r, pats, layout, why=None, mark=None, id_pats=None):
         text += f"  {epic_cell(ptitle, pats)}"
     else:
         text = wb_search.highlight(pats, text)
-    tags = (["urgent"] if prio == "P0" else []) + [DIM + t + wb_search.END for t in (
+    tags = [DIM + t + wb_search.END for t in (
         ([why] if why else [])
         + ([] if idle == "-" else [f"untouched {idle}d"])
         + ([] if until == "-" else [f"deferred until {until}"])
