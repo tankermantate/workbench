@@ -46,7 +46,7 @@ day to day.
 
 Everything domain-specific lives in a private **plan directory** per space, under
 `~/.config/workbench/plans/<space>/`, never in this repo. A space takes part when its plan
-directory exists (no new `spaces.toml` field needed; the builder may add one if cleaner). Four
+directory exists (no new `spaces.toml` field needed; the builder may add one if cleaner). Five
 inputs, all plain markdown so the user can edit them by hand:
 
 1. **`goals.md`** — 3-5 current goals in the user's words, the date set, and what's explicitly
@@ -58,6 +58,9 @@ inputs, all plain markdown so the user can edit them by hand:
    they touch. Grooming reads it and also adds dates it finds in beads (as proposals).
 4. **`sources.md`** — what else to read: docs in the repo (the space's `protocol` file is read by
    default), and anything outside it. A source grooming can't read is reported, not skipped silently.
+5. **`evidence.md`** (added 2026-12-23) — what the user has heard or felt that no number shows
+   (*Heard*), and the challenges they turned down and why (*Decided*). The review writes it with
+   them. Optional: a plan without it is still a plan.
 
 A **missing or stale plan fails closed**: with no `goals.md`, or one older than 45 days, grooming
 still runs but applies nothing, infers goals (marked INFERRED), and its summary leads with
@@ -145,6 +148,13 @@ Claude never writes to the bead store. Each run has two halves:
   sprint labels already carry "do this now").
 - Merges, closes, un-deferring, new dependencies, dates for the calendar.
 - **Candidates**: new beads it thinks should exist, or buried ones worth reviving.
+- **The challenge** (added 2026-12-23, wb-kvx.39): what hurts most, whether each goal still holds, up
+  to five beads to stop or shrink, and a better way, each with its evidence. The review opens with
+  it. The sprint still follows the goals as written, a bead it would stop is not iceboxed unattended
+  in the same run, and a goal changes only on the user's yes. Its icebox, priority and close items
+  are numbered proposals after all the others; a claimed bead or a `recheck` is talked through. A
+  bad or missing challenge is said in the summary and blocks nothing. Design:
+  [Grooming that challenges the plan](2026-12-23-grooming-that-challenges-design.md).
 
 ### What it never touches
 
@@ -221,7 +231,11 @@ Cost seen in the dry run: ~6 min / ~160k tokens for a 400-bead space, ~2 min for
                "remove": [{"id": "acme-3", "why": "..."}]},
  "release": [{"id": "...", "idle_days": 30}],
  "candidates": [{"title": "...", "why": "...", "from": ["acme-7"]}],
- "questions": ["..."], "process_notes": ["..."]}
+ "questions": ["..."], "process_notes": ["..."],
+ "challenge": {"hurts": {"what": "...", "figure": "...", "source": "..."}, "number_needed": "...",
+               "goals": [{"goal": "...", "verdict": "holds|doubtful|contradicted|no number", "evidence": "..."}],
+               "stop": [{"id": "acme-31", "do": "icebox|priority|close|recheck", "to": "", "why": "...", "source": "..."}],
+               "better": {"what": "...", "test": "..."}}}
 ```
 
 `protected` is optional everywhere; left out it means unsure, which counts as protected. Only
@@ -267,7 +281,8 @@ named there loses its wave (one named nowhere is not judged and keeps it).
   Enter and goes back to the work screen: nothing started, so there's nothing to leave a shell for.
 - The user's yes in the review conversation is enough for Claude to apply any item, protected ones
   included (user's call, 2026-10-23); `wb-groom` doesn't ask again on the terminal.
-- Claude walks the summary in this order: what's due soon (calendar), the new sprint, proposals on
+- Claude first asks what the user has heard or felt since last time and writes it in `evidence.md`,
+  then opens with the challenge (above), then walks the summary in this order: what's due soon (calendar), the new sprint, proposals on
   protected beads, other proposals, release?, candidates, questions. The user accepts, reverses or
   edits each; Claude applies through `wb-groom` (`undo`, `apply --proposal <n>`) so every change
   still goes through the policy and the run record. A proposal whose write failed can be applied
@@ -314,7 +329,7 @@ also **starts a space**: it creates the plan directory the first time (*my call*
 show nothing new on screen 1). It copies `lib/plan-templates/` (made-up Acme examples), whose
 `date: YYYY-MM-DD` is no date, so the plan counts as missing, and grooming applies nothing, until the session sets one. Claude
 starts prepared: the last month's closes by area, the 30-day flow, the reviewed runs' questions and
-process notes, what's been reversed in review (where grooming's judgement was off), and the
+process notes, what the challenges said, what's been reversed in review (where grooming's judgement was off), and the
 calendar ahead. With the user it rewrites `goals.md`, `protected.md` and `calendar.md` (drafting
 them from the inferred goals the first time). The date in `goals.md` resets the "strategy due" clock.
 

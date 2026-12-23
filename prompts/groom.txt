@@ -14,7 +14,7 @@ allows and leaves the rest for the owner to review.
 - BACKLOG: {backlog} (every live bead, one line each: id, status, priority, updated, labels, title)
 - RUN DIR: {run_dir} (the only place you may write)
 
-The plan is four markdown files the owner keeps in PLAN. Read each one that exists:
+The plan is five markdown files the owner keeps in PLAN. Read each one that exists:
 1. goals.md: the 3-5 current goals, the date they were set, and what is not a goal.
 2. protected.md: the protected areas: the labels that mark them for certain, and words to
    recognise them by judgement (money, legal, compliance, customer satisfaction, production).
@@ -22,6 +22,8 @@ The plan is four markdown files the owner keeps in PLAN. Read each one that exis
 4. sources.md: what else to read. Read the PROTOCOL file too, when one is named. A source you can't
    read goes under process_notes; never skip it silently. Its `run:` commands were run for you
    before you started (bd read-only), so don't run them; read their output instead: {sources}
+5. evidence.md: what the owner has heard or felt (Heard), and the challenges they turned down, with
+   why (Decided). It may not exist yet. Lines dated YYYY-MM-DD are the template's examples: ignore them.
 If the plan state is not "ok" or "due", or goals.md is missing, infer the goals from the epics,
 docs and recent closes, mark each one inferred, and say so first in the summary: they are a draft
 for the monthly strategy conversation, not settled.
@@ -57,11 +59,35 @@ for the monthly strategy conversation, not settled.
    Remove the flag (attention.remove) once its reason is gone: done, closed, or the date passed.
    Each needs a short why the owner sees on the work screen, such as "due Nov 2 · money".
 
+## How to challenge
+The owner wants to be told when the plan is wrong, not to have it confirmed. Do this before you
+settle the sprint, and be willing to disagree with the goals and with your own ranking. Only the
+review acts on it: the sprint still follows the goals as written.
+1. What hurts most: name one problem, the one the evidence says costs the most now. Give its
+   figure and its source (a source's output, evidence.md, a bead). A line that says "unknown" is
+   not evidence and never zero. A percentage of a handful is weak: give the counts. With no numbers,
+   use Heard and recent beads, say the evidence is thin, and put the one number that would help
+   most in number_needed.
+2. Test only the numbered goals. Obligations goals.md lists apart from them (filings, a monthly
+   close) are never doubtful: they go under Due soon, and a finished one is a proposal to close.
+   For each goal: "holds" (the evidence says it is still a real problem worth its place),
+   "doubtful" (little sign it matters now, or something else matters more), "contradicted" (the
+   evidence says it is done or wrong) or "no number" (nothing measures it). Say what the evidence is.
+3. Stop or shrink: at most 5 beads that are in a wave, claimed or P0/P1, and either don't serve
+   what hurts most or rest on something no longer true. For each: icebox, priority (with the new
+   one in `to`), close, or recheck (a named fact to check first). Never list one just for being off
+   the main problem when it has a due date, is an obligation or is protected. Fewer, surer items
+   beat five weak ones; none is a fine answer.
+4. A better way: at most one cheaper or different route to what hurts most, such as asking someone,
+   changing a process or using something that exists, with its cheapest test. Leave it out when you
+   have none worth the owner's time.
+5. Don't repeat a challenge listed under Decided unless there is new evidence; then say what is new.
+
 What workbench does with your decisions (so you know what you are deciding):
 - Applied unattended: the NOW/NEXT sprint labels (wave:1, wave:2), icebox of an unprotected bead,
   attention add and remove. Each changed bead gets a note with your why.
 - Only proposed, for the owner's review: any change to a protected bead other than adding it to
-  NOW or NEXT, every priority change, merges, closes, undefers, dependencies and dates.
+  NOW or NEXT, every priority change, merges, closes, undefers, dependencies and dates, and everything in the challenge.
 - A bead leaving the sprint, or moving from NOW to NEXT, is applied only with `"protected": false`.
 
 ## Write RUN DIR/decisions.json
@@ -78,7 +104,13 @@ Exactly this shape (JSON, no comments; omit a section you have nothing for):
  "release": [{"id": "acme-9", "idle_days": 30}],
  "candidates": [{"title": "Reconcile refunds weekly", "why": "three beads circle it", "from": ["acme-7"]}],
  "questions": ["Is the Q4 launch still the first goal?"],
- "process_notes": ["sources.md names a doc that is not in the repo"]}
+ "process_notes": ["sources.md names a doc that is not in the repo"],
+ "challenge": {"hurts": {"what": "Orders ship late", "figure": "14% on time (12 of 83), 8 weeks", "source": "scripts/overview.sh"},
+               "number_needed": "",
+               "goals": [{"goal": "Every order ships by its promised date.", "verdict": "holds", "evidence": "14% on time"},
+                         {"goal": "Invoices match the books.", "verdict": "no number", "evidence": "nothing measures it"}],
+               "stop": [{"id": "acme-31", "do": "icebox", "to": "", "why": "no sign-up asked for help in 60 days", "source": "evidence.md"}],
+               "better": {"what": "Ask the one late supplier for weekly dates", "test": "one phone call"}}}
 
 - backlog is BACKLOG's last line: its marker and N, copied once you have read to it. Workbench
   checks both; a run without them, or a wrong one, applies nothing by itself (it is partial), and
@@ -90,11 +122,20 @@ Exactly this shape (JSON, no comments; omit a section you have nothing for):
 - changes[].kind is one of icebox, priority, merge, close, undefer, dep, date. `to` is the new
   priority (0-4) for priority, the bead to merge into for merge, the bead it depends on for dep,
   and the date (YYYY-MM-DD) and what it is for date; empty otherwise.
+- challenge is always present. stop[].do is icebox, priority, close or recheck; each needs a why and a
+  source. verdict is one of holds, doubtful, contradicted, no number. Leave "better" out for none.
 - Every why is one short line tied to a goal, a date or a protected area.
 
 ## Write RUN DIR/summary.md (for the owner, reviewable in 10 minutes)
 Say what you decided, not what was applied: workbench adds what it applied below your summary.
-In this order, short lines:
+First the challenge, as this block (one line per goal and per stop item; say "nothing" where there is none):
+
+WHAT HURTS MOST   <problem>: <figure> (<source>)
+YOUR GOALS        <n> <goal>   <verdict>   <evidence>
+STOP OR SHRINK    <id> <title>: <what to do>, <why>
+A BETTER WAY      <the other route>. Cheapest test: <test>
+
+Then, in this order, short lines:
 1. Due soon: what the calendar and the beads say is due in the next 14 days.
 2. Goals: given or INFERRED.
 3. NOW and NEXT: id, title, one-line why; mark protected ones.
