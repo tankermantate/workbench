@@ -506,6 +506,43 @@ assert_eq "hostile close reason: one --reason= element, no newline" "$(chk close
 
 unset FAKE_BD_STATEFUL FAKE_BD_LOG FAKE_BD_ARGV_LOG
 
+# --- challenge: what to stop, always the owner's call ---
+stop() { printf '{"challenge":{"hurts":{"what":"late orders","figure":"14%%","source":"scoreboard"},"stop":[%s]}%s}' "$1" "${2:-}"; }
+item() { printf '{"id":"%s","do":"%s","to":"%s","why":"serves no live goal","source":"evidence.md"}' "$1" "$2" "${3:-}"; }
+out="$(ops "$(stop "$(item acme-4 icebox),$(item acme-5 priority 3),$(item acme-6 close)")")"; rc=$?
+assert_eq "challenge: ops exits 0" "$rc" "0"
+assert_contains "challenge: icebox is a proposal" "$out" $'proposal\tacme-4\ticebox\t\tserves no live goal\tchallenge'
+assert_contains "challenge: priority is a proposal, with its value" "$out" $'proposal\tacme-5\tpriority\t3\tserves no live goal\tchallenge'
+assert_contains "challenge: close is a proposal" "$out" $'proposal\tacme-6\tclose\t\tserves no live goal\tchallenge'
+assert_eq "challenge: nothing is applied by itself" "$(printf '%s\n' "$out" | grep -v '^proposal')" ""
+out="$(ops "$(stop "$(item acme-4 icebox)" ',"changes":[{"id":"acme-4","kind":"icebox","why":"idea","protected":false},{"id":"acme-10","kind":"icebox","why":"idea","protected":false}]')")"
+assert_contains "challenge: a stop bead is not iceboxed unattended" "$out" $'proposal\tacme-4\ticebox\t\tidea\tchallenged'
+assert_eq "challenge: ... and is proposed once" "$(printf '%s\n' "$out" | grep -c acme-4)" "1"
+assert_contains "challenge: ... another bead still is" "$out" $'acme-10\ticebox\ticebox\tidea'
+out="$(ops "$(stop "$(item acme-3 icebox),$(item acme-4 recheck)")")"
+assert_eq "challenge: a claimed bead or a recheck is talked through, not proposed or dropped" "$out" ""
+nosrc='{"id":"acme-6","do":"close","why":"w"}'
+out="$(ops "$(stop "$(item acme-99 icebox),$(item acme-10 icebox),$(item acme-4 burn)")")
+$(ops "$(stop "$(item acme-5 priority 9),$nosrc,7")")"
+assert_contains "challenge: unknown bead dropped" "$out" $'dropped\tchallenge: acme-99: unknown id'
+assert_contains "challenge: a bead nobody is working towards is dropped" "$out" $'dropped\tchallenge: acme-10: not in the sprint, claimed or P0/P1'
+assert_contains "challenge: unknown action dropped" "$out" $'dropped\tchallenge: acme-4: bad field do'
+assert_contains "challenge: impossible priority dropped" "$out" $'dropped\tchallenge: acme-5: bad field to'
+assert_contains "challenge: no source, no challenge" "$out" $'dropped\tchallenge: acme-6: no source'
+assert_contains "challenge: a non-object is dropped" "$out" $'dropped\tchallenge: stop: bad entry'
+six="$(item acme-4 icebox),$(item acme-5 icebox),$(item acme-6 icebox),$(item acme-7 icebox),$(item acme-8 icebox),$(item acme-4 close)"
+assert_contains "challenge: at most five" "$(ops "$(stop "$six")")" $'dropped\tchallenge: acme-4: over 5'
+out="$(ops '{"challenge":"no","sprint":{"now":[{"id":"acme-1","why":"g1"}]}}')"
+assert_contains "challenge: the wrong shape is said" "$out" $'dropped\tchallenge: bad field challenge'
+assert_contains "challenge: ... and the sprint still applies" "$out" $'acme-1\twave\twave:1'
+out="$(ops '{"challenge":{"hurts":{"what":"x","figure":"unknown (db down)","source":"scoreboard"},"goals":[{"goal":"g","verdict":"meh","evidence":"e"}],"stop":{}}}')"
+assert_contains "challenge: unknown is not evidence" "$out" $'dropped\tchallenge: hurts: "unknown" is not a figure'
+assert_contains "challenge: an unknown verdict is said" "$out" $'dropped\tchallenge: goals: bad verdict'
+assert_contains "challenge: a stop that is not a list is said" "$out" $'dropped\tchallenge: bad field stop'
+assert_contains "challenge: what hurts needs a source" "$(ops '{"challenge":{"hurts":{"what":"x"}}}')" $'dropped\tchallenge: hurts: no source'
+mkdir -p "$T/stale"; cp -R "$FX/plan/." "$T/stale"; printf 'date: 2026-01-01\n' > "$T/stale/goals.md"
+assert_contains "challenge: with a stale plan it is a proposal as ever" "$(ops "$(stop "$(item acme-4 icebox)")" "$T/stale")" $'proposal\tacme-4\ticebox\t\tserves no live goal\tchallenge'
+
 # --- run: the judge, then apply ---
 # Three spaces: acme and beta have plans, gamma has none. The fake judge copies decisions.json and
 # summary.md from $T/judge into the run dir; wb-groom applies them with the stateful fake bd.
@@ -557,6 +594,8 @@ assert_eq "run: proposals.json is in the run dir (no sprint named, so no wave mo
 assert_eq "run: inputs.json hashes the plan files" \
   "$(python3 -c "import json, hashlib; i = json.load(open('$R/inputs.json')); f = i['plan_files']; print(f['goals.md'] == hashlib.sha256(open('$P/acme/goals.md','rb').read()).hexdigest(), f['calendar.md'] is not None, f['sources.md'], i['plan_state'])")" \
   "True True None ok"
+assert_contains "run: a judge that gave no challenge is said in the summary" "$(cat "$R/summary.md")" "challenge: the judge gave none"
+assert_contains "run: inputs.json covers evidence.md" "$(cat "$R/inputs.json")" '"evidence.md"'
 assert_eq "judge: runs in the space root" "$(jl "c['cwd']")" "$(cd "$T/ra" && pwd -P)"
 assert_eq "judge: with the space's claude_config" "$(jl "c['config']")" "$T/cfg-acme"
 assert_eq "judge: print mode, settings sources off" "$(jl "a[0], a[a.index('--setting-sources') + 1] == ''")" "-p True"
@@ -882,6 +921,18 @@ for w in '"leaving"' '"attention"' '"protected"' goals.md protected.md calendar.
          '{backlog}' '"backlog": {"end"' '{bd} show <id> --json' 'when unsure' 'within 14 days'; do
   assert_contains "prompt: mentions $w" "$GP" "$w"
 done
+for w in evidence.md '"challenge"' '"hurts"' '"stop"' 'recheck' 'no number' 'WHAT HURTS MOST' 'YOUR GOALS' 'STOP OR SHRINK' 'A BETTER WAY'; do
+  assert_contains "prompt: the challenge: $w" "$GP" "$w"
+done
+assert_contains "prompt: the challenge tests the numbered goals, not standing obligations" "$GP" "only the numbered goals"
+RV="$(cat "$REPO/prompts/review.txt")"
+assert_contains "review prompt: asks what the owner has heard" "$RV" "What have you heard or felt since last time?"
+assert_contains "review prompt: ... and keeps it in the plan" "$RV" "{plan}/evidence.md"
+assert_eq "review prompt: ... before it shows the judge's answer" "$(printf '%s' "$RV" | python3 -c 'import sys; t = sys.stdin.read(); print(-1 < t.find("heard or felt") < t.find("what hurts most"))')" "True"
+assert_contains "review prompt: a goal changes only on a yes" "$RV" "only when I say yes"
+assert_contains "strategy prompt: reads evidence.md" "$(cat "$REPO/prompts/strategy.txt")" "evidence.md"
+assert_contains "plan template: evidence.md has both lists" "$(cat "$REPO/lib/plan-templates/evidence.md" 2>/dev/null | tr '\n' ' ')" "## Heard"
+assert_contains "plan template: ... and what was turned down" "$(cat "$REPO/lib/plan-templates/evidence.md" 2>/dev/null)" "## Decided"
 assert_not_contains "prompt: no unqualified bd call" "$GP" '`bd list'
 assert_not_contains "prompt: no bd --readonly call (bd itself is refused)" "$GP" '`bd --readonly'
 
@@ -1103,7 +1154,7 @@ assert_contains "reviewed: ... and says so" "$(cat "$T/err")" "no run directory"
 rm -rf "$SP"
 out="$("$WG" strategy acme 2>"$T/err")"; rc=$?
 assert_eq "strategy: exit 0 and prints the plan dir" "$rc $out" "0 $SP/acme"
-assert_eq "strategy: makes the four plan files from the templates" "$(ls "$SP/acme" | tr '\n' ' ')" "calendar.md goals.md protected.md sources.md "
+assert_eq "strategy: makes the five plan files from the templates" "$(ls "$SP/acme" | tr '\n' ' ')" "calendar.md evidence.md goals.md protected.md sources.md "
 assert_eq "strategy: a fresh plan reads as missing (its date is a placeholder)" \
   "$(py "import datetime; p = g.read_plan('$SP/acme'); print(p.goals_date, g.plan_state(p, datetime.date(2026,10,23)))")" "None missing"
 assert_eq "strategy: the template's calendar dates are far in the future (never due soon)" \
@@ -1115,7 +1166,7 @@ printf 'my goals\ndate: 2026-10-20\n' > "$SP/acme/goals.md"
 out="$("$WG" strategy acme)"
 assert_eq "strategy: idempotent; prints the same path and keeps edits" "$out $(head -1 "$SP/acme/goals.md")" "$SP/acme my goals"
 rm "$SP/acme/calendar.md"; "$WG" strategy acme >/dev/null
-assert_eq "strategy: a deleted file is not brought back over the user's plan" "$(ls "$SP/acme" | tr '\n' ' ')" "goals.md protected.md sources.md "
+assert_eq "strategy: a deleted file is not brought back over the user's plan" "$(ls "$SP/acme" | tr '\n' ' ')" "evidence.md goals.md protected.md sources.md "
 "$WG" strategy nope >/dev/null 2>"$T/err"; assert_eq "strategy: an unknown space exits 2" "$?" "2"
 assert_contains "strategy: ... and says so" "$(cat "$T/err")" "no space named nope"
 assert_eq "strategy: nothing made for an unknown space" "$(ls "$SP" | tr '\n' ' ')" "acme "

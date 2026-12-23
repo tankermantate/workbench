@@ -398,7 +398,7 @@ assert_contains "menu: ... in the space root" "$out" "DRY-RUN: cd $T/acme && "
 rm -rf "$T/plans/Acme"; mkdir -p "$T/groom/Acme/20261018-0600"
 out="$(printf '1\n3\n' | WB_NO_FZF=1 L)"
 assert_contains "menu: a strategy session on a space with no plan makes it from the templates" "$out" "$T/plans/Acme"
-assert_eq "... the four files" "$(ls "$T/plans/Acme" | tr '\n' ' ')" "calendar.md goals.md protected.md sources.md "
+assert_eq "... the five files" "$(ls "$T/plans/Acme" | tr '\n' ' ')" "calendar.md evidence.md goals.md protected.md sources.md "
 # wb-groom strategy fails (the plans dir can't be made): back to the work screen, not out
 : > "$T/blocker"
 out="$(printf '1\n3\n\nq\n' | WB_NO_FZF=1 WB_PLANS_DIR="$T/blocker/plans" L)"

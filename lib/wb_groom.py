@@ -30,6 +30,10 @@ DUE_DAYS = 30  # strategy is due; the plan still applies
 # Kinds that are never applied unattended (the spec's "only proposes"), plus icebox,
 # which is applied only to an unprotected bead.
 CHANGE_KINDS = {"icebox", "priority", "merge", "close", "undefer", "dep", "date"}
+# The challenge: what the judge would have the owner stop, and how sure it is of each goal.
+STOP_KINDS = {"icebox", "priority", "close", "recheck"}  # recheck: a fact to check, no edit
+STOP_MAX = 5
+VERDICTS = ("holds", "doubtful", "contradicted", "no number")
 
 DATE_RE = re.compile(r"^[\s>*-]*date:\s*(\d{4}-\d{2}-\d{2})", re.M)
 SPRINT_RE = re.compile(r"^[\s>*-]*sprint:\s*(.+)$", re.M)
@@ -257,11 +261,60 @@ def _wave_labels(bead):
     return [l for l in (bead.get("labels") or []) if l in WAVES.values()]
 
 
+def challenge_stops(decisions, beads):
+    """(stops, problems) from the judge's `challenge`: its usable stop items as (id, do, to, why),
+    at most STOP_MAX, and a line for each thing wrong with the rest. It never raises and never
+    blocks a run: a challenge is advice for the review, so a bad one is only reported."""
+    ch, stops, problems = decisions.get("challenge"), [], []
+    if ch is None:
+        return stops, problems
+    if not isinstance(ch, dict):
+        return stops, ["bad field challenge"]
+    text = lambda v: v.strip() if isinstance(v, str) else ""
+    hurts = ch.get("hurts")
+    if hurts is not None and not isinstance(hurts, dict):
+        problems.append("bad field hurts")
+    elif hurts:
+        if not text(hurts.get("source")):
+            problems.append("hurts: no source")
+        if text(hurts.get("figure")).lower().startswith("unknown"):
+            problems.append('hurts: "unknown" is not a figure')
+    goals = ch.get("goals")
+    if goals is not None and not isinstance(goals, list):
+        problems.append("bad field goals")
+    elif any(not isinstance(g, dict) or g.get("verdict") not in VERDICTS for g in goals or []):
+        problems.append("goals: bad verdict")
+    items = ch.get("stop")
+    if items is not None and not isinstance(items, list):
+        problems.append("bad field stop")
+        items = None
+    for n, e in enumerate(items or [], 1):
+        if not isinstance(e, dict) or not isinstance(e.get("id"), str):
+            problems.append("stop: bad entry")
+            continue
+        id, do, to, b = e["id"], e.get("do"), e.get("to") or "", beads.get(e["id"])
+        wrong = (f"over {STOP_MAX}" if n > STOP_MAX
+                 else "unknown id" if b is None
+                 else "closed" if b.get("status") == "closed"
+                 else "bad field do" if not isinstance(do, str) or do not in STOP_KINDS
+                 else "bad field to" if do == "priority" and to not in ("0", "1", "2", "3", "4")
+                 else "no why" if not text(e.get("why"))
+                 else "no source" if not text(e.get("source"))
+                 else "not in the sprint, claimed or P0/P1"
+                 if not (_wave_labels(b) or b.get("status") == CLAIMED or b.get("priority") in (0, 1))
+                 else None)
+        if wrong:
+            problems.append(f"{id}: {wrong}")
+        else:
+            stops.append((id, do, to if do == "priority" else "", text(e["why"])))
+    return stops, problems
+
+
 def plan_ops(decisions, beads, plan, today, partial=False):
     """(ops, proposals, dropped) from the judge's DECISIONS and the live BEADS (by id).
 
     Proposals are numbered by position (1-based) in review: sprint-derived first, then
-    changes in decisions order, then attention. A missing or stale plan, or a PARTIAL run (the
+    changes in decisions order, then attention, then the challenge's stops. A missing or stale plan, or a PARTIAL run (the
     judge did not show it read the whole backlog: backlog_gaps), turns every op into a proposal."""
     state = plan_state(plan, today)
     blocked = (f"plan {state}" if state in ("missing", "stale")
@@ -387,6 +440,9 @@ def plan_ops(decisions, beads, plan, today, partial=False):
             else:
                 apply(Op(id, "unwave", label, why))
 
+    stops, problems = challenge_stops(decisions, beads)
+    challenged = {id for id, *_ in stops}
+
     # --- changes ---
     for id, kind, to, why, flag in valid:
         b = usable(id)
@@ -398,6 +454,8 @@ def plan_ops(decisions, beads, plan, today, partial=False):
             continue
         elif is_protected(b, flag, plan):
             propose(id, kind, to, why, "protected")
+        elif id in challenged:
+            propose(id, kind, to, why, "challenged")  # the review is asking about it: don't answer first
         else:
             apply(Op(id, "icebox", ICEBOX, why))
 
@@ -422,6 +480,15 @@ def plan_ops(decisions, beads, plan, today, partial=False):
             if (ATTENTION in (b.get("labels") or [])) == (kind == "attention"):
                 continue  # already as asked
             apply(Op(id, kind, ATTENTION, why))
+
+    # --- challenge --- never applied by itself. Work in hand is the owner's to stop, so a claimed
+    # bead gets no numbered proposal; the review talks it through, as it does a recheck.
+    asked = {(p["id"], p["kind"]) for p in proposals}
+    for id, do, to, why in stops:
+        if do != "recheck" and beads[id].get("status") != CLAIMED and (id, do) not in asked:
+            asked.add((id, do))
+            propose(id, do, to, why, "challenge")
+    dropped += [f"challenge: {p}" for p in problems]
     return ops, proposals, dropped
 
 

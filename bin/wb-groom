@@ -117,7 +117,7 @@ BD = os.environ.get("WB_BD", "bd")
 HERE = os.path.dirname(os.path.realpath(__file__))
 EXIT_DECISIONS, EXIT_BD, EXIT_WRITE, EXIT_RUN_DIR, EXIT_REFUSED, EXIT_UNDO = 3, 4, 5, 6, 7, 8
 EXIT_LOCKED, EXIT_JUDGE = 9, 10  # 5 is a failed bd write, so a held lock gets its own code
-PLAN_FILES = ("goals.md", "protected.md", "calendar.md", "sources.md")
+PLAN_FILES = ("goals.md", "protected.md", "calendar.md", "sources.md", "evidence.md")
 
 
 def tsv(*fields):
@@ -513,6 +513,16 @@ def backlog_gaps(run_dir, beads, backlog):
     return wb_groom.backlog_gaps(decisions, beads, backlog), wb_groom.read_line(decisions, backlog)
 
 
+def no_challenge(run_dir):
+    """True when the run's decisions.json is readable and holds no challenge."""
+    try:
+        with open(os.path.join(run_dir, "decisions.json"), encoding="utf-8") as f:
+            decisions = json.load(f)
+    except (OSError, ValueError):
+        return False  # apply says what is wrong with it
+    return isinstance(decisions, dict) and not decisions.get("challenge")
+
+
 NOTIFY = ("on run argv", "display notification (item 1 of argv) with title (item 2 of argv)", "end run")
 
 
@@ -631,6 +641,8 @@ def groom_in(space, base, run_dir):
     with contextlib.redirect_stdout(out), contextlib.redirect_stderr(err):
         code = cmd_apply(run_dir, root, plan_dir, None, bool(gaps))
     said = out.getvalue().splitlines() + err.getvalue().splitlines()
+    if no_challenge(run_dir):
+        said.append("challenge: the judge gave none, so the goals were not tested this time")
     with open(os.path.join(run_dir, "apply.log"), "w", encoding="utf-8") as f:
         f.write("\n".join(said + [f"exit {code}"]) + "\n")
     sys.stdout.write(out.getvalue())
